@@ -1,0 +1,74 @@
+import { useState } from "react";
+import { Requests, Clients, Payments } from "./pages/platform";
+import { Overview, QA, Unanswered, Members, Menus } from "./pages/client";
+
+type Role = "platform" | "client";
+
+const nav: Record<Role, { key: string; label: string }[]> = {
+  platform: [
+    { key: "requests", label: "คำขอใช้บริการ" },
+    { key: "clients", label: "ลูกค้า" },
+    { key: "payments", label: "การชำระเงิน" },
+  ],
+  client: [
+    { key: "overview", label: "ภาพรวม" },
+    { key: "qa", label: "คลัง Q&A" },
+    { key: "unanswered", label: "คำถามที่ตอบไม่ได้" },
+    { key: "members", label: "สมาชิกและทีม" },
+    { key: "menus", label: "เมนูงานเลขา a–f" },
+  ],
+};
+
+const pages: Record<string, () => JSX.Element> = {
+  requests: Requests,
+  clients: Clients,
+  payments: Payments,
+  overview: Overview,
+  qa: QA,
+  unanswered: Unanswered,
+  members: Members,
+  menus: Menus,
+};
+
+export default function App() {
+  const [role, setRole] = useState<Role>("platform");
+  const [page, setPage] = useState("requests");
+
+  const switchRole = (r: Role) => {
+    setRole(r);
+    setPage(nav[r][0].key);
+  };
+
+  const Page = pages[page];
+
+  return (
+    <div className="shell">
+      <aside className="side">
+        <div className="brand">Secretary AI Agent</div>
+
+        <div className="roles" role="tablist" aria-label="มุมมอง">
+          <button role="tab" aria-selected={role === "platform"} onClick={() => switchRole("platform")}>
+            ส่วนกลาง
+          </button>
+          <button role="tab" aria-selected={role === "client"} onClick={() => switchRole("client")}>
+            ลูกค้า
+          </button>
+        </div>
+
+        <nav>
+          {nav[role].map((n) => (
+            <button key={n.key} className={n.key === page ? "active" : ""} onClick={() => setPage(n.key)}>
+              {n.label}
+            </button>
+          ))}
+        </nav>
+
+        <p className="note">โครงตัวอย่าง ใช้ข้อมูลจำลอง ยังไม่เชื่อม backend และยังไม่มีการล็อกอิน</p>
+      </aside>
+
+      <main className="main">
+        <Page />
+      </main>
+    </div>
+  );
+}
