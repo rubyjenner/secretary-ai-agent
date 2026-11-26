@@ -66,15 +66,3 @@ func (s *Server) listMembers(c *fiber.Ctx) error {
 	// TODO(logic): members of this client's teams (+ pending approvals if the partner wants approval).
 	return c.JSON([]any{})
 }
-
-// ---- platform handlers: platform admin only ----
-
-func (s *Server) listRequests(c *fiber.Ctx) error {
-	// TODO(logic): service requests from OA #1 (received / awaiting_payment / paid / creating_oa / ready).
-	return c.JSON([]any{})
-}
-
-func (s *Server) listClients(c *fiber.Ctx) error {
-	// TODO(logic): all clients with package + LINE OA status.
-	return c.JSON([]any{})
-}

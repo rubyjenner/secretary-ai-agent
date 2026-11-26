@@ -14,22 +14,35 @@ import (
 	"secretary-ai-agent/backend/internal/secrets"
 )
 
+type lineEvent struct {
+	Type       string `json:"type"`
+	ReplyToken string `json:"replyToken"`
+	Source     struct {
+		UserID string `json:"userId"`
+	} `json:"source"`
+	Message struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	} `json:"message"`
+}
+
 type lineEnvelope struct {
-	Events []json.RawMessage `json:"events"`
+	Events []lineEvent `json:"events"`
 }
 
 // lineWebhook receives events for ONE LINE OA, identified by :channelId.
 // It looks up that OA's secret, verifies X-Line-Signature, and answers 200
-// quickly (LINE expects a response within 2 seconds).
+// quickly (LINE expects a fast response); replies are sent in the background.
 func (s *Server) lineWebhook(c *fiber.Ctx) error {
 	channelID := c.Params("channelId")
 	body := c.Body()
 
-	var kind, secretEnc string
+	var kind, secretEnc, tokenEnc string
 	var owner *string // client_id, NULL for the storefront OA
 	err := s.db.QueryRow(c.Context(),
-		`SELECT kind, channel_secret_enc, client_id::text FROM line_channels WHERE channel_id = $1 AND active`,
-		channelID).Scan(&kind, &secretEnc, &owner)
+		`SELECT kind, channel_secret_enc, access_token_enc, client_id::text
+		   FROM line_channels WHERE channel_id = $1 AND active`,
+		channelID).Scan(&kind, &secretEnc, &tokenEnc, &owner)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return fiber.NewError(fiber.StatusNotFound, "unknown channel")
 	}
@@ -44,17 +57,23 @@ func (s *Server) lineWebhook(c *fiber.Ctx) error {
 	if !validSignature(body, secret, c.Get("X-Line-Signature")) {
 		return fiber.NewError(fiber.StatusUnauthorized, "bad signature")
 	}
+	token, err := secrets.Decrypt(tokenEnc)
+	if err != nil {
+		return err
+	}
 
 	var env lineEnvelope
 	if err := json.Unmarshal(body, &env); err != nil {
 		return fiber.NewError(fiber.StatusBadRequest, "invalid body")
 	}
 
-	// TODO(logic): dispatch by kind.
-	//   kind == "storefront" -> OA #1 flow (info, request, status, payment)
-	//   kind == "client"     -> secretary flow, scoped to the owner client:
-	//                           invite code, rich menu a-f, Q&A matching
-	log.Printf("line webhook channel=%s kind=%s events=%d", channelID, kind, len(env.Events))
+	switch kind {
+	case "storefront":
+		go s.handleStorefront(token, env.Events)
+	default:
+		// TODO(secretary side, later): the client's own OA. owner holds its client_id.
+		log.Printf("line webhook channel=%s kind=%s events=%d (secretary flow not built yet)", channelID, kind, len(env.Events))
+	}
 	return c.SendStatus(fiber.StatusOK)
 }
 

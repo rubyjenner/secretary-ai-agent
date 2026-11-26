@@ -7,6 +7,8 @@ type Config struct {
 	DatabaseURL string
 	AppEnv      string
 	SecretKey   string
+	// PublicWebURL is the public address of the web app (used in LINE replies).
+	PublicWebURL string
 }
 
 func Load() Config {
@@ -15,6 +17,7 @@ func Load() Config {
 		DatabaseURL: get("DATABASE_URL", "postgres://secretary:secretary@localhost:5432/secretary?sslmode=disable"),
 		AppEnv:      get("APP_ENV", "dev"),
 		SecretKey:   get("SECRET_KEY", ""),
+		PublicWebURL: get("PUBLIC_WEB_URL", "http://localhost:5173"),
 	}
 }
 

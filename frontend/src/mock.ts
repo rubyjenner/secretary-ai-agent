@@ -1,26 +1,4 @@
-// Mock data only. Real data comes from /api/* once the logic is confirmed.
-
-export type RequestStatus =
-  | "received"
-  | "awaiting_payment"
-  | "paid"
-  | "creating_oa"
-  | "ready";
-
-export const requestSteps: { key: RequestStatus; label: string }[] = [
-  { key: "received", label: "รับเรื่อง" },
-  { key: "awaiting_payment", label: "รอชำระเงิน" },
-  { key: "paid", label: "ชำระแล้ว" },
-  { key: "creating_oa", label: "กำลังสร้าง OA" },
-  { key: "ready", label: "พร้อมใช้งาน" },
-];
-
-export const requests: { id: string; client: string; owner: string; members: number; status: RequestStatus }[] = [
-  { id: "r1", client: "ลูกค้าตัวอย่าง A", owner: "พี่เอ", members: 3, status: "ready" },
-  { id: "r2", client: "ลูกค้าตัวอย่าง B", owner: "คุณบี", members: 5, status: "creating_oa" },
-  { id: "r3", client: "ลูกค้าตัวอย่าง C", owner: "คุณซี", members: 8, status: "awaiting_payment" },
-  { id: "r4", client: "ลูกค้าตัวอย่าง D", owner: "คุณดี", members: 2, status: "received" },
-];
+// Mock data for the client-side (secretary) pages only. The storefront and platform pages use the real API.
 
 export const qaItems = [
   { id: "q1", question: "ลางานต้องแจ้งล่วงหน้ากี่วัน", category: "ลางาน", status: "เปิดใช้" },

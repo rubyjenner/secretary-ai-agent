@@ -1,10 +1,12 @@
 import { useState } from "react";
+import { Store } from "./pages/store";
 import { Requests, Clients, Payments } from "./pages/platform";
 import { Overview, QA, Unanswered, Members, Menus } from "./pages/client";
 
-type Role = "platform" | "client";
+type Role = "store" | "platform" | "client";
 
 const nav: Record<Role, { key: string; label: string }[]> = {
+  store: [{ key: "store", label: "ขอใช้บริการ" }],
   platform: [
     { key: "requests", label: "คำขอใช้บริการ" },
     { key: "clients", label: "ลูกค้า" },
@@ -20,6 +22,7 @@ const nav: Record<Role, { key: string; label: string }[]> = {
 };
 
 const pages: Record<string, () => JSX.Element> = {
+  store: Store,
   requests: Requests,
   clients: Clients,
   payments: Payments,
@@ -31,8 +34,8 @@ const pages: Record<string, () => JSX.Element> = {
 };
 
 export default function App() {
-  const [role, setRole] = useState<Role>("platform");
-  const [page, setPage] = useState("requests");
+  const [role, setRole] = useState<Role>("store");
+  const [page, setPage] = useState("store");
 
   const switchRole = (r: Role) => {
     setRole(r);
@@ -47,6 +50,9 @@ export default function App() {
         <div className="brand">Secretary AI Agent</div>
 
         <div className="roles" role="tablist" aria-label="มุมมอง">
+          <button role="tab" aria-selected={role === "store"} onClick={() => switchRole("store")}>
+            หน้าร้าน
+          </button>
           <button role="tab" aria-selected={role === "platform"} onClick={() => switchRole("platform")}>
             ส่วนกลาง
           </button>
@@ -63,7 +69,7 @@ export default function App() {
           ))}
         </nav>
 
-        <p className="note">โครงตัวอย่าง ใช้ข้อมูลจำลอง ยังไม่เชื่อม backend และยังไม่มีการล็อกอิน</p>
+        <p className="note">ฝั่งหน้าร้านและส่วนกลางเชื่อม backend จริงแล้ว ฝั่งลูกค้ายังใช้ข้อมูลจำลอง ยังไม่มีการล็อกอิน</p>
       </aside>
 
       <main className="main">
