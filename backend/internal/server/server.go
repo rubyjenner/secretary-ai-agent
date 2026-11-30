@@ -60,6 +60,8 @@ func New(cfg config.Config, pool *pgxpool.Pool, masterKey []byte) *fiber.App {
 	platform.Get("/requests", s.listRequests)
 	platform.Get("/clients", s.listClients)
 	platform.Post("/clients/:id/channel", s.attachChannel)
+	platform.Get("/support", s.listSupport)
+	platform.Post("/support/:id/resolve", s.resolveSupport)
 
 	return app
 }

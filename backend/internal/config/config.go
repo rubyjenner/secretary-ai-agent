@@ -16,11 +16,11 @@ type Config struct {
 
 func Load() Config {
 	return Config{
-		Addr:        get("ADDR", ":8080"),
-		DatabaseURL: get("DATABASE_URL", "postgres://secretary:secretary@localhost:5432/secretary?sslmode=disable"),
-		AppEnv:      get("APP_ENV", "dev"),
-		SecretKey:   get("SECRET_KEY", ""),
-		PublicWebURL: get("PUBLIC_WEB_URL", "http://localhost:5173"),
+		Addr:                   get("ADDR", ":8080"),
+		DatabaseURL:            get("DATABASE_URL", "postgres://secretary:secretary@localhost:5432/secretary?sslmode=disable"),
+		AppEnv:                 get("APP_ENV", "dev"),
+		SecretKey:              get("SECRET_KEY", ""),
+		PublicWebURL:           get("PUBLIC_WEB_URL", "http://localhost:5173"),
 		BootstrapAdminEmail:    get("BOOTSTRAP_ADMIN_EMAIL", ""),
 		BootstrapAdminPassword: get("BOOTSTRAP_ADMIN_PASSWORD", ""),
 	}

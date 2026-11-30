@@ -137,3 +137,82 @@ export function Payments() {
     </>
   );
 }
+
+type SupportMsg = { id: string; text: string; client: string | null; status: string; created_at: string };
+
+export function Support() {
+  const [rows, setRows] = useState<SupportMsg[]>([]);
+  const [error, setError] = useState("");
+  const [target, setTarget] = useState<SupportMsg | null>(null);
+  const [reply, setReply] = useState("");
+  const [formError, setFormError] = useState("");
+
+  const load = () =>
+    api<SupportMsg[]>("/api/platform/support")
+      .then((r) => {
+        setRows(r);
+        setError("");
+      })
+      .catch(() => setError("เชื่อมต่อ backend ไม่ได้ ตรวจสอบว่า docker compose รันอยู่"));
+  useEffect(() => {
+    load();
+  }, []);
+
+  const resolve = async () => {
+    if (!target) return;
+    setFormError("");
+    try {
+      await api(`/api/platform/support/${target.id}/resolve`, { method: "POST", body: JSON.stringify({ reply }) });
+      setTarget(null);
+      setReply("");
+      load();
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ");
+    }
+  };
+
+  return (
+    <>
+      <h1>ข้อความถึงทีมงาน</h1>
+      <p className="lead">ข้อความที่ผู้ใช้ส่งผ่านปุ่ม "ติดต่อทีมงาน" ใน LINE ตอบกลับได้จากที่นี่ ระบบจะส่งไปที่แชต LINE ของเขา</p>
+      {error && <p className="todo">{error}</p>}
+
+      <table>
+        <thead>
+          <tr><th>เมื่อ</th><th>ลูกค้า</th><th>ข้อความ</th><th>สถานะ</th><th></th></tr>
+        </thead>
+        <tbody>
+          {rows.map((m) => (
+            <tr key={m.id}>
+              <td>{new Date(m.created_at).toLocaleString("th-TH")}</td>
+              <td>{m.client ?? "-"}</td>
+              <td>{m.text}</td>
+              <td>
+                <span className={`chip ${m.status === "open" ? "awaiting_payment" : "ready"}`}>
+                  {m.status === "open" ? "รอตอบ" : "ปิดแล้ว"}
+                </span>
+              </td>
+              <td>{m.status === "open" && <button onClick={() => setTarget(m)}>ตอบ / ปิดเรื่อง</button>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      {target && (
+        <div className="form">
+          <strong>ตอบข้อความ</strong>
+          <p className="hint">"{target.text}"</p>
+          <label>
+            ข้อความตอบกลับ (เว้นว่างไว้ถ้าแค่ปิดเรื่อง) ข้อความที่ส่งนับโควตาข้อความของ LINE OA
+            <textarea rows={4} value={reply} onChange={(e) => setReply(e.target.value)} />
+          </label>
+          {formError && <p className="error">{formError}</p>}
+          <div className="inline">
+            <button className="primary" onClick={resolve}>{reply.trim() ? "ส่งและปิดเรื่อง" : "ปิดเรื่อง"}</button>
+            <button onClick={() => setTarget(null)}>ยกเลิก</button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

@@ -40,7 +40,6 @@ const (
 	msgGreeting = "สวัสดีค่ะ ยินดีต้อนรับสู่บริการเลขา AI ผ่าน LINE\nเลือกเมนูด้านล่างเพื่อดูข้อมูลบริการ แพ็กเกจ หรือขอใช้บริการได้เลยค่ะ"
 	msgInfo     = "เลขา AI คือผู้ช่วยใน LINE ที่ตอบคำถามซ้ำๆ ของทีมงานคุณ และช่วยงานด้านแคมเปญขาย การอบรม ใบสมัคร นัดหมาย และเอกสาร\n\nขั้นตอน: 1) ขอใช้บริการ 2) ชำระเงิน 3) รับ LINE OA เลขาเป็นของทีมคุณเอง แล้วเชิญลูกน้องเข้ามาใช้\nข้อมูลของแต่ละทีมแยกจากกัน ไม่ปะปนกับรายอื่นค่ะ"
 	msgRequest  = "กรอกข้อมูลขอใช้บริการได้ที่\n%s\nส่งเสร็จจะได้รหัสคำขอ 6 ตัวอักษร ส่งรหัสนั้นมาในแชตนี้เพื่อติดตามสถานะได้เลยค่ะ"
-	msgContact  = "ติดต่อทีมงาน: ช่องทางติดต่อกำลังเตรียมค่ะ"
 	msgFallback = "พิมพ์ชื่อเมนูได้เลยค่ะ เช่น ข้อมูลบริการ แพ็กเกจ ขอใช้บริการ ชำระเงิน สถานะ หรือติดต่อทีมงาน"
 	msgNotFound = "ไม่พบรหัสคำขอนี้ค่ะ ตรวจสอบรหัส 6 ตัวอักษรอีกครั้ง หรือรหัสนี้ถูกผูกกับ LINE อื่นไปแล้ว"
 	msgNoReq    = "ยังไม่พบคำขอของคุณค่ะ กด ขอใช้บริการ เพื่อเริ่มต้น หรือส่งรหัสคำขอ 6 ตัวอักษรที่ได้จากหน้าเว็บมาในแชตนี้"
@@ -71,9 +70,20 @@ func (s *Server) handleStorefront(token string, events []lineEvent) {
 }
 
 func (s *Server) storefrontReply(ctx context.Context, userID, text string) []string {
+	upper := strings.ToUpper(text)
+
+	// After pressing "ติดต่อทีมงาน", the next free-text message goes to the team.
+	// A menu button or a request code still works as usual.
+	if !exactMenus[text] && !codeRe.MatchString(upper) && s.inContactMode(ctx, userID) {
+		return s.saveSupport(ctx, userID, text)
+	}
+	if exactMenus[text] && text != "ติดต่อทีมงาน" {
+		s.clearMode(ctx, userID) // leaving contact mode
+	}
+
 	switch {
-	case codeRe.MatchString(strings.ToUpper(text)):
-		return s.claimAndStatus(ctx, userID, strings.ToUpper(text))
+	case codeRe.MatchString(upper):
+		return s.claimAndStatus(ctx, userID, upper)
 	case strings.Contains(text, "ข้อมูลบริการ"):
 		return []string{msgInfo}
 	case strings.Contains(text, "แพ็กเกจ"), strings.Contains(text, "ค่าบริการ"):
@@ -85,7 +95,7 @@ func (s *Server) storefrontReply(ctx context.Context, userID, text string) []str
 	case strings.Contains(text, "สถานะ"):
 		return s.statusText(ctx, userID)
 	case strings.Contains(text, "ติดต่อทีมงาน"):
-		return []string{msgContact}
+		return s.startContact(ctx, userID)
 	}
 	return []string{msgFallback}
 }

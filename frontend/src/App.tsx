@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Store } from "./pages/store";
 import { RequireAdmin } from "./pages/login";
-import { Requests, Clients, Payments } from "./pages/platform";
+import { Requests, Clients, Payments, Support } from "./pages/platform";
 import { Overview, QA, Unanswered, Members, Menus } from "./pages/client";
 
 type Role = "store" | "platform" | "client";
@@ -12,6 +12,7 @@ const nav: Record<Role, { key: string; label: string }[]> = {
     { key: "requests", label: "คำขอใช้บริการ" },
     { key: "clients", label: "ลูกค้า" },
     { key: "payments", label: "การชำระเงิน" },
+    { key: "support", label: "ข้อความถึงทีมงาน" },
   ],
   client: [
     { key: "overview", label: "ภาพรวม" },
@@ -27,6 +28,7 @@ const pages: Record<string, () => JSX.Element> = {
   requests: Requests,
   clients: Clients,
   payments: Payments,
+  support: Support,
   overview: Overview,
   qa: QA,
   unanswered: Unanswered,

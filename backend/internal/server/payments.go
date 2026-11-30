@@ -20,15 +20,23 @@ func (s *Server) markPaid(ctx context.Context, clientID string) error {
 		clientID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx,
+	tag, err := tx.Exec(ctx,
 		`UPDATE clients SET status = 'creating_oa', updated_at = now() WHERE id = $1 AND status = 'awaiting_payment'`,
-		clientID); err != nil {
+		clientID)
+	if err != nil {
 		return err
 	}
+	moved := tag.RowsAffected() > 0 // false when a gateway retries a callback we already handled
 	if _, err := tx.Exec(ctx,
 		`INSERT INTO audit_log (client_id, actor, action) VALUES ($1, 'payment', 'payment_confirmed')`,
 		clientID); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	if moved {
+		go s.notifyOwner(clientID, msgPaid)
+	}
+	return nil
 }

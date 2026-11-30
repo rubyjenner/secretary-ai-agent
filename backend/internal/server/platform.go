@@ -3,6 +3,8 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -145,5 +147,85 @@ func (s *Server) attachChannel(c *fiber.Ctx) error {
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
+	go s.notifyOwner(id, fmt.Sprintf(msgReady, in.BasicID))
 	return c.JSON(fiber.Map{"status": "ready"})
+}
+
+type supportRow struct {
+	ID        string    `json:"id"`
+	Text      string    `json:"text"`
+	Client    *string   `json:"client"`
+	Status    string    `json:"status"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// listSupport: messages sent through the "ติดต่อทีมงาน" button, open ones first.
+func (s *Server) listSupport(c *fiber.Ctx) error {
+	rows, err := s.db.Query(c.Context(),
+		`SELECT m.id::text, m.text, c.name, m.status, m.created_at
+		   FROM support_messages m LEFT JOIN clients c ON c.id = m.client_id
+		  ORDER BY (m.status = 'open') DESC, m.created_at DESC LIMIT 100`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	out := []supportRow{}
+	for rows.Next() {
+		var r supportRow
+		if err := rows.Scan(&r.ID, &r.Text, &r.Client, &r.Status, &r.CreatedAt); err != nil {
+			return err
+		}
+		out = append(out, r)
+	}
+	return c.JSON(out)
+}
+
+// resolveSupport closes a message, optionally answering the user in LINE first.
+// If the LINE message cannot be sent, the message stays open so nothing is lost.
+func (s *Server) resolveSupport(c *fiber.Ctx) error {
+	id := c.Params("id")
+	if _, err := uuid.Parse(id); err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, "invalid id")
+	}
+	var in struct {
+		Reply string `json:"reply"`
+	}
+	_ = c.BodyParser(&in) // the body is optional
+	reply := strings.TrimSpace(in.Reply)
+	if len([]rune(reply)) > 2000 {
+		return fiber.NewError(fiber.StatusBadRequest, "reply is too long (max 2000 characters)")
+	}
+
+	ctx := c.Context()
+	var lineUser, status string
+	err := s.db.QueryRow(ctx, `SELECT line_user_id, status FROM support_messages WHERE id = $1`, id).Scan(&lineUser, &status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fiber.NewError(fiber.StatusNotFound, "not found")
+	}
+	if err != nil {
+		return err
+	}
+	if status != "open" {
+		return fiber.NewError(fiber.StatusConflict, "already closed")
+	}
+
+	if reply != "" {
+		pctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := s.pushToUser(pctx, lineUser, reply); err != nil {
+			log.Printf("support reply: %v", err)
+			return fiber.NewError(fiber.StatusBadGateway, "ส่งข้อความไป LINE ไม่สำเร็จ (ผู้ใช้อาจบล็อก OA หรือโควตาข้อความเต็ม)")
+		}
+	}
+	if _, err := s.db.Exec(ctx,
+		`UPDATE support_messages SET status = 'closed', reply_text = NULLIF($2, ''), closed_at = now()
+		  WHERE id = $1 AND status = 'open'`, id, reply); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(ctx,
+		`INSERT INTO audit_log (actor, action, target) VALUES ('platform_admin', 'support_closed', $1)`, id); err != nil {
+		log.Printf("audit log: %v", err)
+	}
+	return c.JSON(fiber.Map{"status": "closed"})
 }

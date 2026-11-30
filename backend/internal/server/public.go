@@ -132,9 +132,9 @@ func (s *Server) createRequest(c *fiber.Ctx) error {
 	}
 
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{
-		"id":           id,
-		"request_code": code,
-		"status":       "awaiting_payment",
+		"id":            id,
+		"request_code":  code,
+		"status":        "awaiting_payment",
 		"amount_satang": price,
 	})
 }
