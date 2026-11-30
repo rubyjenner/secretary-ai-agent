@@ -1,12 +1,52 @@
 import { useEffect, useState } from "react";
 import { api, baht } from "../api";
-import { statusLabel } from "../labels";
+import { Icon } from "../icons";
+import { requestSteps, statusLabel } from "../labels";
 
 type Pkg = { id: string; name: string; description: string; price_satang: number; max_members: number | null };
 type Created = { id: string; request_code: string; status: string; amount_satang: number };
 type Tracked = { name: string; status: string; package: string | null; amount_satang: number; basic_id: string | null };
 
 const steps = ["เลือกแพ็กเกจ", "กรอกข้อมูล", "ชำระเงิน", "รับ LINE OA เลขา"];
+
+// What the customer should do (or wait for) at each status.
+function nextStep(t: Tracked, code: string): { title: string; body: string; link?: { href: string; label: string } } {
+  switch (t.status) {
+    case "awaiting_payment":
+      return {
+        title: "ขั้นต่อไป: ชำระเงิน",
+        body: `ยอดชำระ ${baht(t.amount_satang)} ช่องทางชำระเงินกำลังเตรียม เมื่อพร้อมจะแจ้งใน LINE ที่คุณส่งรหัส ${code} ไว้`,
+      };
+    case "paid":
+    case "creating_oa":
+      return {
+        title: "ขั้นต่อไป: รอทีมงานสร้าง LINE OA เลขาให้",
+        body: "ได้รับการชำระเงินแล้ว ทีมงานกำลังตั้งค่า LINE OA เลขาของคุณ เสร็จแล้วจะแจ้งใน LINE ที่คุณส่งรหัสคำขอไว้ ไม่ต้องทำอะไรเพิ่ม",
+      };
+    case "ready":
+      return {
+        title: "LINE OA เลขาของคุณพร้อมแล้ว",
+        body: "เพิ่มเพื่อน LINE OA เลขาของคุณแล้วเริ่มใช้งานได้เลย (การเชิญสมาชิกในทีมยังอยู่ระหว่างพัฒนา)",
+        link: t.basic_id ? { href: `https://line.me/R/ti/p/${t.basic_id}`, label: `เพิ่มเพื่อน ${t.basic_id}` } : undefined,
+      };
+    default:
+      return { title: "รับเรื่องแล้ว", body: "ทีมงานได้รับคำขอของคุณแล้ว" };
+  }
+}
+
+function Progress({ status }: { status: string }) {
+  const idx = Math.max(0, requestSteps.findIndex((s) => s.key === status));
+  return (
+    <ol className="progress">
+      {requestSteps.map((s, i) => (
+        <li key={s.key} className={i < idx ? "done" : i === idx ? "current" : ""}>
+          <span className="dot">{i < idx ? <Icon name="check" size={14} /> : i + 1}</span>
+          <span>{s.label}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 export function Store() {
   const [packages, setPackages] = useState<Pkg[]>([]);
@@ -78,16 +118,17 @@ export function Store() {
 
   return (
     <div className="store">
-      <h1>ขอใช้บริการเลขา AI</h1>
-      <p className="lead">เลือกแพ็กเกจ กรอกข้อมูล ชำระเงิน แล้วรับ LINE OA เลขาเป็นของทีมคุณเอง</p>
-
-      <ol className="steps">
-        {steps.map((label, i) => (
-          <li key={label} className={i < stepIdx ? "done" : i === stepIdx ? "current" : ""}>
-            {label}
-          </li>
-        ))}
-      </ol>
+      <div className="hero">
+        <h1>ขอใช้บริการเลขา AI</h1>
+        <p className="lead">เลือกแพ็กเกจ กรอกข้อมูล ชำระเงิน แล้วรับ LINE OA เลขาเป็นของทีมคุณเอง</p>
+        <ol className="steps">
+          {steps.map((label, i) => (
+            <li key={label} className={i < stepIdx ? "done" : i === stepIdx ? "current" : ""}>
+              {label}
+            </li>
+          ))}
+        </ol>
+      </div>
 
       {loadError && <p className="todo">{loadError}</p>}
 
@@ -144,10 +185,22 @@ export function Store() {
         </div>
         {trackError && <p className="error">{trackError}</p>}
         {tracked && (
-          <p className="statusline">
-            {tracked.name}: <span className={`chip ${tracked.status}`}>{statusLabel(tracked.status)}</span>
-            {tracked.basic_id ? ` · LINE OA เลขา: ${tracked.basic_id}` : ""}
-          </p>
+          <div className="tracked">
+            <p className="statusline">
+              <strong>{tracked.name}</strong> <span className={`chip ${tracked.status}`}>{statusLabel(tracked.status)}</span>
+            </p>
+            <Progress status={tracked.status} />
+            {(() => {
+              const n = nextStep(tracked, code.trim().toUpperCase());
+              return (
+                <div className="next">
+                  <strong>{n.title}</strong>
+                  <p>{n.body}</p>
+                  {n.link && <a className="btn" href={n.link.href} target="_blank" rel="noreferrer">{n.link.label}</a>}
+                </div>
+              );
+            })()}
+          </div>
         )}
       </div>
     </div>

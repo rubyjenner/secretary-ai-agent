@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, baht } from "../api";
+import { Icon } from "../icons";
 import { requestSteps, statusLabel } from "../labels";
 
 type Row = {
@@ -63,6 +64,18 @@ export function Requests() {
       <p className="lead">คำขอจากหน้าร้านเรียงตามขั้นตอน ชำระเงินแล้วไปต่อเองโดยไม่ต้องอนุมัติ คนเข้ามาจัดการเฉพาะเคสพิเศษและตอนผูก LINE OA</p>
       {error && <p className="todo">{error}</p>}
 
+      {rows.some((r) => r.status === "creating_oa") ? (
+        <div className="action">
+          <Icon name="alert" />
+          <span>
+            มี <strong>{rows.filter((r) => r.status === "creating_oa").length}</strong> รายที่ชำระเงินแล้วและรอสร้าง LINE OA
+            กดปุ่ม "ผูก LINE OA" ที่แถวสีเน้นด้านล่าง
+          </span>
+        </div>
+      ) : (
+        <div className="action ok"><Icon name="check" /><span>ไม่มีงานค้าง ตอนนี้ไม่มีรายที่รอสร้าง LINE OA</span></div>
+      )}
+
       <ol className="track">
         {requestSteps.map((s) => (
           <li key={s.key}>
@@ -77,14 +90,15 @@ export function Requests() {
           <tr><th>ลูกค้า</th><th>ผู้ขอใช้บริการ</th><th>แพ็กเกจ</th><th>สมาชิก</th><th>สถานะ</th><th></th></tr>
         </thead>
         <tbody>
+          {rows.length === 0 && <tr><td colSpan={6} className="empty">ยังไม่มีคำขอ เมื่อลูกค้าขอใช้บริการจะแสดงที่นี่</td></tr>}
           {rows.map((r) => (
-            <tr key={r.id}>
+            <tr key={r.id} className={r.status === "creating_oa" ? "needs" : ""}>
               <td>{r.name}</td>
               <td>{r.owner ?? "-"}</td>
               <td>{r.package ?? "-"}</td>
               <td>{r.members ?? "-"}</td>
               <td><span className={`chip ${r.status}`}>{statusLabel(r.status)}</span></td>
-              <td>{r.status === "creating_oa" && <button onClick={() => setTarget(r)}>ผูก LINE OA</button>}</td>
+              <td>{r.status === "creating_oa" && <button className="primary small" onClick={() => setTarget(r)}>ผูก LINE OA</button>}</td>
             </tr>
           ))}
         </tbody>
@@ -237,8 +251,9 @@ export function Support() {
           <tr><th>เมื่อ</th><th>ลูกค้า</th><th>ข้อความแรก</th><th>สถานะ</th><th></th></tr>
         </thead>
         <tbody>
+          {rows.length === 0 && <tr><td colSpan={5} className="empty">ยังไม่มีข้อความ เมื่อลูกค้ากด "ติดต่อทีมงาน" ใน LINE จะแสดงที่นี่</td></tr>}
           {rows.map((m) => (
-            <tr key={m.id}>
+            <tr key={m.id} className={m.status === "open" && m.last_sender !== "team" ? "needs" : ""}>
               <td>{new Date(m.created_at).toLocaleString("th-TH")}</td>
               <td>{m.client ?? "-"}</td>
               <td>{m.text}</td>
@@ -256,19 +271,9 @@ export function Support() {
       {target && (
         <div className="form">
           <strong>บทสนทนา{target.client ? ` · ${target.client}` : ""}</strong>
-          <div style={{ display: "flex", flexDirection: "column", gap: 8, margin: "12px 0", maxHeight: 320, overflowY: "auto" }}>
+          <div className="thread">
             {thread.map((e, i) => (
-              <div
-                key={i}
-                style={{
-                  alignSelf: e.sender === "team" ? "flex-end" : "flex-start",
-                  maxWidth: "80%",
-                  padding: "8px 12px",
-                  borderRadius: 12,
-                  background: e.sender === "team" ? "rgba(110,214,160,0.25)" : "rgba(255,255,255,0.08)",
-                  whiteSpace: "pre-wrap",
-                }}
-              >
+              <div key={i} className={`bubble ${e.sender}`}>
                 <div className="hint">
                   {e.sender === "team" ? "ทีมงาน" : "ผู้ใช้"} · {new Date(e.created_at).toLocaleTimeString("th-TH")}
                 </div>
