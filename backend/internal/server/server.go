@@ -9,16 +9,20 @@ import (
 	"github.com/gofiber/fiber/v2/middleware/recover"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"secretary-ai-agent/backend/internal/auth"
 	"secretary-ai-agent/backend/internal/config"
 )
 
 type Server struct {
-	cfg config.Config
-	db  *pgxpool.Pool
+	cfg    config.Config
+	db     *pgxpool.Pool
+	jwtKey []byte
 }
 
-func New(cfg config.Config, pool *pgxpool.Pool) *fiber.App {
-	s := &Server{cfg: cfg, db: pool}
+// New builds the app. masterKey is the 32-byte SECRET_KEY; the session-signing key is
+// derived from it so the same bytes are never used for both encryption and signing.
+func New(cfg config.Config, pool *pgxpool.Pool, masterKey []byte) *fiber.App {
+	s := &Server{cfg: cfg, db: pool, jwtKey: auth.DeriveKey(masterKey, "secretary/session/v1")}
 
 	app := fiber.New(fiber.Config{BodyLimit: 4 * 1024 * 1024})
 	app.Use(recover.New(), logger.New())
@@ -28,6 +32,12 @@ func New(cfg config.Config, pool *pgxpool.Pool) *fiber.App {
 	// LINE webhooks. One URL per LINE OA; the tenant is resolved from the
 	// channel, never from anything the end user sends.
 	app.Post("/webhook/:channelId", s.lineWebhook)
+
+	// Platform admin login (rate limited: password guessing).
+	authGroup := app.Group("/api/auth")
+	authGroup.Post("/login", limiter.New(limiter.Config{Max: 5, Expiration: time.Minute}), s.login)
+	authGroup.Post("/logout", s.logout)
+	authGroup.Get("/me", s.requirePlatform, s.me)
 
 	// Storefront (public, no login, rate limited): packages, request the service, track a request.
 	public := app.Group("/api/public", limiter.New(limiter.Config{Max: 30, Expiration: time.Minute}))

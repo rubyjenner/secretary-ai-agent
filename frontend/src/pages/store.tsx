@@ -6,6 +6,8 @@ type Pkg = { id: string; name: string; description: string; price_satang: number
 type Created = { id: string; request_code: string; status: string; amount_satang: number };
 type Tracked = { name: string; status: string; package: string | null; amount_satang: number; basic_id: string | null };
 
+const steps = ["เลือกแพ็กเกจ", "กรอกข้อมูล", "ชำระเงิน", "รับ LINE OA เลขา"];
+
 export function Store() {
   const [packages, setPackages] = useState<Pkg[]>([]);
   const [loadError, setLoadError] = useState("");
@@ -71,45 +73,63 @@ export function Store() {
     await track(created.request_code);
   };
 
+  // 0-1: choosing / filling in, 2: waiting for payment, 3: paid and waiting for the OA, 4: all done
+  const stepIdx = !created ? 0 : tracked?.status === "ready" ? 4 : tracked?.status === "awaiting_payment" ? 2 : 3;
+
   return (
-    <>
+    <div className="store">
       <h1>ขอใช้บริการเลขา AI</h1>
       <p className="lead">เลือกแพ็กเกจ กรอกข้อมูล ชำระเงิน แล้วรับ LINE OA เลขาเป็นของทีมคุณเอง</p>
 
+      <ol className="steps">
+        {steps.map((label, i) => (
+          <li key={label} className={i < stepIdx ? "done" : i === stepIdx ? "current" : ""}>
+            {label}
+          </li>
+        ))}
+      </ol>
+
       {loadError && <p className="todo">{loadError}</p>}
 
-      <div className="packages">
-        {packages.map((p) => (
-          <label key={p.id} className={`pkg ${p.id === pkgId ? "on" : ""}`}>
-            <input type="radio" name="pkg" checked={p.id === pkgId} onChange={() => setPkgId(p.id)} />
-            <strong>{p.name}</strong>
-            <span className="price">{baht(p.price_satang)}</span>
-            <small>{p.max_members ? `สูงสุด ${p.max_members} คน` : "ไม่จำกัดจำนวนคน"}</small>
-            <small>{p.description}</small>
-          </label>
-        ))}
-      </div>
-
       {!created && (
-        <div className="form">
-          <label>ชื่อทีมหรือธุรกิจ<input value={name} onChange={(e) => setName(e.target.value)} /></label>
-          <label>ชื่อผู้ขอใช้บริการ<input value={ownerName} onChange={(e) => setOwnerName(e.target.value)} /></label>
-          <label>อีเมล<input type="email" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} /></label>
-          <label>จำนวนสมาชิกโดยประมาณ<input type="number" min={1} value={members} onChange={(e) => setMembers(e.target.value)} /></label>
-          <label className="check">
-            <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-            ยินยอมให้เก็บและใช้ข้อมูลตามนโยบายความเป็นส่วนตัว (PDPA) ข้อความร่าง รอฝ่ายที่ดูแลยืนยัน
-          </label>
-          {submitError && <p className="error">{submitError}</p>}
-          <button className="primary" onClick={submit} disabled={!consent || !pkgId}>ส่งคำขอ</button>
-        </div>
+        <>
+          <h2>1. เลือกแพ็กเกจ</h2>
+          <div className="packages">
+            {packages.map((p) => (
+              <label key={p.id} className={`pkg ${p.id === pkgId ? "on" : ""}`}>
+                <input type="radio" name="pkg" checked={p.id === pkgId} onChange={() => setPkgId(p.id)} />
+                <strong>{p.name}</strong>
+                <span className="price">{baht(p.price_satang)}</span>
+                <small>{p.max_members ? `สูงสุด ${p.max_members} คน` : "ไม่จำกัดจำนวนคน"}</small>
+                <small>{p.description}</small>
+              </label>
+            ))}
+          </div>
+
+          <h2>2. กรอกข้อมูล</h2>
+          <div className="form wide">
+            <div className="grid2">
+              <label>ชื่อทีมหรือธุรกิจ<input value={name} onChange={(e) => setName(e.target.value)} /></label>
+              <label>ชื่อผู้ขอใช้บริการ<input value={ownerName} onChange={(e) => setOwnerName(e.target.value)} /></label>
+              <label>อีเมล<input type="email" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} /></label>
+              <label>จำนวนสมาชิกโดยประมาณ<input type="number" min={1} value={members} onChange={(e) => setMembers(e.target.value)} /></label>
+            </div>
+            <label className="check">
+              <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+              <span>ยินยอมให้เก็บและใช้ข้อมูลตามนโยบายความเป็นส่วนตัว (PDPA) <small className="hint">ข้อความร่าง รอฝ่ายที่ดูแลยืนยัน</small></span>
+            </label>
+            {submitError && <p className="error">{submitError}</p>}
+            <button className="primary" onClick={submit} disabled={!consent || !pkgId}>ส่งคำขอ</button>
+          </div>
+        </>
       )}
 
       {created && (
-        <div className="result">
-          <p>รหัสคำขอของคุณ</p>
+        <div className="card">
+          <h2>3. ชำระเงิน</h2>
+          <p className="hint">รหัสคำขอของคุณ (เก็บไว้ติดตามสถานะ)</p>
           <p className="code">{created.request_code}</p>
-          <p>ยอดชำระ {baht(created.amount_satang)} ส่งรหัสนี้ใน LINE OA ตัวแรกเพื่อติดตามสถานะ</p>
+          <p>ยอดชำระ {baht(created.amount_satang)} · ส่งรหัสนี้ใน LINE OA ตัวแรกเพื่อติดตามสถานะได้เลย</p>
           {tracked?.status === "awaiting_payment" && (
             <button onClick={simulatePay}>จำลองชำระเงิน (ใช้ตอนพัฒนาเท่านั้น)</button>
           )}
@@ -117,17 +137,19 @@ export function Store() {
       )}
 
       <h2>ติดตามสถานะ</h2>
-      <div className="inline">
-        <input placeholder="รหัสคำขอ 6 ตัวอักษร" value={code} maxLength={6} onChange={(e) => setCode(e.target.value)} />
-        <button onClick={() => track(code)}>ตรวจสถานะ</button>
+      <div className="card">
+        <div className="inline">
+          <input placeholder="รหัสคำขอ 6 ตัวอักษร" value={code} maxLength={6} onChange={(e) => setCode(e.target.value)} />
+          <button className="primary" onClick={() => track(code)} disabled={code.trim().length !== 6}>ตรวจสถานะ</button>
+        </div>
+        {trackError && <p className="error">{trackError}</p>}
+        {tracked && (
+          <p className="statusline">
+            {tracked.name}: <span className={`chip ${tracked.status}`}>{statusLabel(tracked.status)}</span>
+            {tracked.basic_id ? ` · LINE OA เลขา: ${tracked.basic_id}` : ""}
+          </p>
+        )}
       </div>
-      {trackError && <p className="error">{trackError}</p>}
-      {tracked && (
-        <p className="statusline">
-          {tracked.name}: <span className={`chip ${tracked.status}`}>{statusLabel(tracked.status)}</span>
-          {tracked.basic_id ? ` LINE OA เลขา: ${tracked.basic_id}` : ""}
-        </p>
-      )}
-    </>
+    </div>
   );
 }

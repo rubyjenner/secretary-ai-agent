@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Store } from "./pages/store";
+import { RequireAdmin } from "./pages/login";
 import { Requests, Clients, Payments } from "./pages/platform";
 import { Overview, QA, Unanswered, Members, Menus } from "./pages/client";
 
@@ -69,11 +70,17 @@ export default function App() {
           ))}
         </nav>
 
-        <p className="note">ฝั่งหน้าร้านและส่วนกลางเชื่อม backend จริงแล้ว ฝั่งลูกค้ายังใช้ข้อมูลจำลอง ยังไม่มีการล็อกอิน</p>
+        <p className="note">หน้าร้านและส่วนกลางเชื่อม backend จริง ส่วนกลางต้องล็อกอิน ฝั่งลูกค้ายังใช้ข้อมูลจำลอง</p>
       </aside>
 
       <main className="main">
-        <Page />
+        {role === "platform" ? (
+          <RequireAdmin>
+            <Page />
+          </RequireAdmin>
+        ) : (
+          <Page />
+        )}
       </main>
     </div>
   );

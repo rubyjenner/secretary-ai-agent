@@ -9,6 +9,9 @@ type Config struct {
 	SecretKey   string
 	// PublicWebURL is the public address of the web app (used in LINE replies).
 	PublicWebURL string
+	// Optional first admin, created at startup only when no platform admin exists yet.
+	BootstrapAdminEmail    string
+	BootstrapAdminPassword string
 }
 
 func Load() Config {
@@ -18,6 +21,8 @@ func Load() Config {
 		AppEnv:      get("APP_ENV", "dev"),
 		SecretKey:   get("SECRET_KEY", ""),
 		PublicWebURL: get("PUBLIC_WEB_URL", "http://localhost:5173"),
+		BootstrapAdminEmail:    get("BOOTSTRAP_ADMIN_EMAIL", ""),
+		BootstrapAdminPassword: get("BOOTSTRAP_ADMIN_PASSWORD", ""),
 	}
 }
 

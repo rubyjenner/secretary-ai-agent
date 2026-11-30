@@ -137,15 +137,20 @@ func (s *Server) packagesText(ctx context.Context) []string {
 }
 
 func (s *Server) paymentText(ctx context.Context, userID string) []string {
-	var name string
+	var name, status string
 	var amount int64
 	err := s.db.QueryRow(ctx,
-		`SELECT c.name, COALESCE(p.price_satang, 0)
+		`SELECT c.name, c.status, COALESCE(p.price_satang, 0)
 		   FROM clients c LEFT JOIN packages p ON p.id = c.package_id
-		  WHERE c.owner_line_user_id = $1 AND c.status = 'awaiting_payment'
-		  ORDER BY c.created_at DESC LIMIT 1`, userID).Scan(&name, &amount)
+		  WHERE c.owner_line_user_id = $1
+		  ORDER BY (c.status = 'awaiting_payment') DESC, c.created_at DESC LIMIT 1`,
+		userID).Scan(&name, &status, &amount)
 	if err != nil {
 		return []string{msgNoPay}
+	}
+	if status != "awaiting_payment" {
+		// Already paid (or finished): say where the request is rather than "nothing to pay".
+		return []string{fmt.Sprintf("คำขอ \"%s\" ชำระเงินเรียบร้อยแล้ว ไม่ต้องชำระเพิ่มค่ะ\nสถานะตอนนี้: %s", name, statusLabel(status))}
 	}
 	// TODO(payment): send the real payment link / QR once the channel is chosen.
 	return []string{fmt.Sprintf("คำขอ \"%s\" ยอดชำระ %.0f บาท\nช่องทางชำระเงินกำลังเตรียมค่ะ", name, float64(amount)/100)}
