@@ -157,12 +157,15 @@ type supportRow struct {
 	Client    *string   `json:"client"`
 	Status    string    `json:"status"`
 	CreatedAt time.Time `json:"created_at"`
+	// LastSender is who wrote last in the conversation ("user" = waiting for the team).
+	LastSender *string `json:"last_sender"`
 }
 
 // listSupport: messages sent through the "ติดต่อทีมงาน" button, open ones first.
 func (s *Server) listSupport(c *fiber.Ctx) error {
 	rows, err := s.db.Query(c.Context(),
-		`SELECT m.id::text, m.text, c.name, m.status, m.created_at
+		`SELECT m.id::text, m.text, c.name, m.status, m.created_at,
+		        (SELECT e.sender FROM support_events e WHERE e.support_id = m.id ORDER BY e.created_at DESC LIMIT 1)
 		   FROM support_messages m LEFT JOIN clients c ON c.id = m.client_id
 		  ORDER BY (m.status = 'open') DESC, m.created_at DESC LIMIT 100`)
 	if err != nil {
@@ -173,7 +176,7 @@ func (s *Server) listSupport(c *fiber.Ctx) error {
 	out := []supportRow{}
 	for rows.Next() {
 		var r supportRow
-		if err := rows.Scan(&r.ID, &r.Text, &r.Client, &r.Status, &r.CreatedAt); err != nil {
+		if err := rows.Scan(&r.ID, &r.Text, &r.Client, &r.Status, &r.CreatedAt, &r.LastSender); err != nil {
 			return err
 		}
 		out = append(out, r)
@@ -218,6 +221,12 @@ func (s *Server) resolveSupport(c *fiber.Ctx) error {
 			return fiber.NewError(fiber.StatusBadGateway, "ส่งข้อความไป LINE ไม่สำเร็จ (ผู้ใช้อาจบล็อก OA หรือโควตาข้อความเต็ม)")
 		}
 	}
+	if reply != "" {
+		if _, err := s.db.Exec(ctx,
+			`INSERT INTO support_events (support_id, sender, text) VALUES ($1, 'team', $2)`, id, reply); err != nil {
+			log.Printf("support event: %v", err)
+		}
+	}
 	if _, err := s.db.Exec(ctx,
 		`UPDATE support_messages SET status = 'closed', reply_text = NULLIF($2, ''), closed_at = now()
 		  WHERE id = $1 AND status = 'open'`, id, reply); err != nil {
@@ -228,4 +237,81 @@ func (s *Server) resolveSupport(c *fiber.Ctx) error {
 		log.Printf("audit log: %v", err)
 	}
 	return c.JSON(fiber.Map{"status": "closed"})
+}
+
+type supportEvent struct {
+	Sender    string    `json:"sender"`
+	Text      string    `json:"text"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// supportThread returns the whole conversation of one case, oldest first.
+func (s *Server) supportThread(c *fiber.Ctx) error {
+	id := c.Params("id")
+	if _, err := uuid.Parse(id); err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, "invalid id")
+	}
+	rows, err := s.db.Query(c.Context(),
+		`SELECT sender, text, created_at FROM support_events WHERE support_id = $1 ORDER BY created_at`, id)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	out := []supportEvent{}
+	for rows.Next() {
+		var e supportEvent
+		if err := rows.Scan(&e.Sender, &e.Text, &e.CreatedAt); err != nil {
+			return err
+		}
+		out = append(out, e)
+	}
+	return c.JSON(out)
+}
+
+// replySupport answers in LINE and keeps the case open (close it with resolveSupport).
+// The event is saved only after LINE accepted the message, so the thread never shows
+// something the user did not receive.
+func (s *Server) replySupport(c *fiber.Ctx) error {
+	id := c.Params("id")
+	if _, err := uuid.Parse(id); err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, "invalid id")
+	}
+	var in struct {
+		Text string `json:"text"`
+	}
+	if err := c.BodyParser(&in); err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, "invalid body")
+	}
+	text := strings.TrimSpace(in.Text)
+	if text == "" {
+		return fiber.NewError(fiber.StatusBadRequest, "ข้อความว่าง")
+	}
+	if len([]rune(text)) > 2000 {
+		return fiber.NewError(fiber.StatusBadRequest, "reply is too long (max 2000 characters)")
+	}
+
+	ctx := c.Context()
+	var lineUser, status string
+	err := s.db.QueryRow(ctx, `SELECT line_user_id, status FROM support_messages WHERE id = $1`, id).Scan(&lineUser, &status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fiber.NewError(fiber.StatusNotFound, "not found")
+	}
+	if err != nil {
+		return err
+	}
+	if status != "open" {
+		return fiber.NewError(fiber.StatusConflict, "already closed")
+	}
+
+	pctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := s.pushToUser(pctx, lineUser, text); err != nil {
+		log.Printf("support reply: %v", err)
+		return fiber.NewError(fiber.StatusBadGateway, "ส่งข้อความไป LINE ไม่สำเร็จ (ผู้ใช้อาจบล็อก OA หรือโควตาข้อความเต็ม)")
+	}
+	if _, err := s.db.Exec(ctx,
+		`INSERT INTO support_events (support_id, sender, text) VALUES ($1, 'team', $2)`, id, text); err != nil {
+		return err
+	}
+	return c.JSON(fiber.Map{"status": "sent"})
 }

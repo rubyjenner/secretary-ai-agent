@@ -72,8 +72,14 @@ func (s *Server) handleStorefront(token string, events []lineEvent) {
 func (s *Server) storefrontReply(ctx context.Context, userID, text string) []string {
 	upper := strings.ToUpper(text)
 
-	// After pressing "ติดต่อทีมงาน", the next free-text message goes to the team.
+	// While a case with the team is open, free text is part of that conversation.
 	// A menu button or a request code still works as usual.
+	if !exactMenus[text] && !codeRe.MatchString(upper) {
+		if caseID, open := s.openCase(ctx, userID); open {
+			return s.appendSupport(ctx, userID, caseID, text)
+		}
+	}
+	// After pressing "ติดต่อทีมงาน", the next free-text message opens a case.
 	if !exactMenus[text] && !codeRe.MatchString(upper) && s.inContactMode(ctx, userID) {
 		return s.saveSupport(ctx, userID, text)
 	}

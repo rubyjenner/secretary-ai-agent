@@ -138,14 +138,24 @@ export function Payments() {
   );
 }
 
-type SupportMsg = { id: string; text: string; client: string | null; status: string; created_at: string };
+type SupportMsg = {
+  id: string;
+  text: string;
+  client: string | null;
+  status: string;
+  created_at: string;
+  last_sender: "user" | "team" | null;
+};
+type SupportEvent = { sender: "user" | "team"; text: string; created_at: string };
 
 export function Support() {
   const [rows, setRows] = useState<SupportMsg[]>([]);
   const [error, setError] = useState("");
   const [target, setTarget] = useState<SupportMsg | null>(null);
+  const [thread, setThread] = useState<SupportEvent[]>([]);
   const [reply, setReply] = useState("");
   const [formError, setFormError] = useState("");
+  const [busy, setBusy] = useState(false);
 
   const load = () =>
     api<SupportMsg[]>("/api/platform/support")
@@ -154,12 +164,52 @@ export function Support() {
         setError("");
       })
       .catch(() => setError("เชื่อมต่อ backend ไม่ได้ ตรวจสอบว่า docker compose รันอยู่"));
+
+  const loadThread = (id: string) =>
+    api<SupportEvent[]>(`/api/platform/support/${id}/events`)
+      .then(setThread)
+      .catch(() => {});
+
   useEffect(() => {
     load();
   }, []);
 
-  const resolve = async () => {
+  // New messages from users show up without reloading the page.
+  useEffect(() => {
+    const t = setInterval(() => {
+      load();
+      if (target) loadThread(target.id);
+    }, 10000);
+    return () => clearInterval(t);
+  }, [target]);
+
+  const open = (m: SupportMsg) => {
+    setTarget(m);
+    setThread([]);
+    setReply("");
+    setFormError("");
+    loadThread(m.id);
+  };
+
+  const send = async () => {
+    if (!target || !reply.trim()) return;
+    setBusy(true);
+    setFormError("");
+    try {
+      await api(`/api/platform/support/${target.id}/reply`, { method: "POST", body: JSON.stringify({ text: reply }) });
+      setReply("");
+      loadThread(target.id);
+      load();
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : "ส่งไม่สำเร็จ");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const close = async () => {
     if (!target) return;
+    setBusy(true);
     setFormError("");
     try {
       await api(`/api/platform/support/${target.id}/resolve`, { method: "POST", body: JSON.stringify({ reply }) });
@@ -168,18 +218,23 @@ export function Support() {
       load();
     } catch (e) {
       setFormError(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ");
+    } finally {
+      setBusy(false);
     }
   };
 
   return (
     <>
       <h1>ข้อความถึงทีมงาน</h1>
-      <p className="lead">ข้อความที่ผู้ใช้ส่งผ่านปุ่ม "ติดต่อทีมงาน" ใน LINE ตอบกลับได้จากที่นี่ ระบบจะส่งไปที่แชต LINE ของเขา</p>
+      <p className="lead">
+        ข้อความที่ผู้ใช้ส่งผ่านปุ่ม "ติดต่อทีมงาน" ใน LINE ตอบกลับได้หลายรอบจากที่นี่ ระบบจะส่งไปที่แชต LINE ของเขา
+        เรื่องจะเปิดค้างไว้จนกว่าจะกดปิดเรื่อง หรือปิดเองเมื่อทีมงานตอบแล้วผู้ใช้เงียบเกิน 15 นาที
+      </p>
       {error && <p className="todo">{error}</p>}
 
       <table>
         <thead>
-          <tr><th>เมื่อ</th><th>ลูกค้า</th><th>ข้อความ</th><th>สถานะ</th><th></th></tr>
+          <tr><th>เมื่อ</th><th>ลูกค้า</th><th>ข้อความแรก</th><th>สถานะ</th><th></th></tr>
         </thead>
         <tbody>
           {rows.map((m) => (
@@ -189,10 +244,10 @@ export function Support() {
               <td>{m.text}</td>
               <td>
                 <span className={`chip ${m.status === "open" ? "awaiting_payment" : "ready"}`}>
-                  {m.status === "open" ? "รอตอบ" : "ปิดแล้ว"}
+                  {m.status !== "open" ? "ปิดแล้ว" : m.last_sender === "team" ? "ตอบแล้ว รอผู้ใช้" : "รอตอบ"}
                 </span>
               </td>
-              <td>{m.status === "open" && <button onClick={() => setTarget(m)}>ตอบ / ปิดเรื่อง</button>}</td>
+              <td>{m.status === "open" && <button onClick={() => open(m)}>เปิดบทสนทนา</button>}</td>
             </tr>
           ))}
         </tbody>
@@ -200,16 +255,36 @@ export function Support() {
 
       {target && (
         <div className="form">
-          <strong>ตอบข้อความ</strong>
-          <p className="hint">"{target.text}"</p>
+          <strong>บทสนทนา{target.client ? ` · ${target.client}` : ""}</strong>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8, margin: "12px 0", maxHeight: 320, overflowY: "auto" }}>
+            {thread.map((e, i) => (
+              <div
+                key={i}
+                style={{
+                  alignSelf: e.sender === "team" ? "flex-end" : "flex-start",
+                  maxWidth: "80%",
+                  padding: "8px 12px",
+                  borderRadius: 12,
+                  background: e.sender === "team" ? "rgba(110,214,160,0.25)" : "rgba(255,255,255,0.08)",
+                  whiteSpace: "pre-wrap",
+                }}
+              >
+                <div className="hint">
+                  {e.sender === "team" ? "ทีมงาน" : "ผู้ใช้"} · {new Date(e.created_at).toLocaleTimeString("th-TH")}
+                </div>
+                {e.text}
+              </div>
+            ))}
+          </div>
           <label>
-            ข้อความตอบกลับ (เว้นว่างไว้ถ้าแค่ปิดเรื่อง) ข้อความที่ส่งนับโควตาข้อความของ LINE OA
-            <textarea rows={4} value={reply} onChange={(e) => setReply(e.target.value)} />
+            ข้อความตอบกลับ ข้อความที่ส่งนับโควตาข้อความของ LINE OA
+            <textarea rows={3} value={reply} onChange={(e) => setReply(e.target.value)} />
           </label>
           {formError && <p className="error">{formError}</p>}
           <div className="inline">
-            <button className="primary" onClick={resolve}>{reply.trim() ? "ส่งและปิดเรื่อง" : "ปิดเรื่อง"}</button>
-            <button onClick={() => setTarget(null)}>ยกเลิก</button>
+            <button className="primary" disabled={busy || !reply.trim()} onClick={send}>ส่งข้อความ</button>
+            <button disabled={busy} onClick={close}>{reply.trim() ? "ส่งและปิดเรื่อง" : "ปิดเรื่อง"}</button>
+            <button onClick={() => setTarget(null)}>ซ่อน</button>
           </div>
         </div>
       )}

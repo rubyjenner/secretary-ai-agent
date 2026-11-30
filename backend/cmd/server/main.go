@@ -35,6 +35,8 @@ func main() {
 		log.Fatalf("bootstrap admin: %v", err)
 	}
 
+	server.StartSupportJanitor(ctx, pool)
+
 	app := server.New(cfg, pool, key)
 	log.Printf("listening on %s (env=%s)", cfg.Addr, cfg.AppEnv)
 	log.Fatal(app.Listen(cfg.Addr))
