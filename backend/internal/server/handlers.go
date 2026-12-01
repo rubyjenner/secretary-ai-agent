@@ -1,6 +1,10 @@
 package server
 
-import "github.com/gofiber/fiber/v2"
+import (
+	"time"
+
+	"github.com/gofiber/fiber/v2"
+)
 
 // ---- client-scoped (tenant) handlers: every query filters by client_id ----
 
@@ -57,12 +61,61 @@ func (s *Server) createQA(c *fiber.Ctx) error {
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{"id": id})
 }
 
-func (s *Server) listUnanswered(c *fiber.Ctx) error {
-	// TODO(logic): questions the bot could not answer; admin turns one into a Q&A.
-	return c.JSON([]any{})
+type unansweredItem struct {
+	ID        string    `json:"id"`
+	Text      string    `json:"text"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
+// listUnanswered: questions the secretary bot could not answer (open ones, newest first).
+// TODO(logic): "resolve" action: the admin turns one into a Q&A.
+func (s *Server) listUnanswered(c *fiber.Ctx) error {
+	rows, err := s.db.Query(c.Context(),
+		`SELECT id::text, text, created_at FROM qa_unanswered
+		  WHERE client_id = $1 AND NOT resolved ORDER BY created_at DESC LIMIT 200`, clientID(c))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	items := []unansweredItem{}
+	for rows.Next() {
+		var it unansweredItem
+		if err := rows.Scan(&it.ID, &it.Text, &it.CreatedAt); err != nil {
+			return err
+		}
+		items = append(items, it)
+	}
+	return c.JSON(items)
+}
+
+type memberItem struct {
+	ID       string  `json:"id"`
+	Name     *string `json:"name"`
+	Team     *string `json:"team"`
+	Position *string `json:"position"`
+	Status   string  `json:"status"`
+}
+
+// listMembers: people who joined this client's secretary OA with an invite code.
+// TODO(logic): pending approvals, if the partner wants approval.
 func (s *Server) listMembers(c *fiber.Ctx) error {
-	// TODO(logic): members of this client's teams (+ pending approvals if the partner wants approval).
-	return c.JSON([]any{})
+	rows, err := s.db.Query(c.Context(),
+		`SELECT m.id::text, m.name, t.name, m.position, m.status
+		   FROM members m LEFT JOIN teams t ON t.id = m.team_id AND t.client_id = m.client_id
+		  WHERE m.client_id = $1 ORDER BY m.status, m.name NULLS LAST LIMIT 500`, clientID(c))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	items := []memberItem{}
+	for rows.Next() {
+		var it memberItem
+		if err := rows.Scan(&it.ID, &it.Name, &it.Team, &it.Position, &it.Status); err != nil {
+			return err
+		}
+		items = append(items, it)
+	}
+	return c.JSON(items)
 }

@@ -70,9 +70,13 @@ func (s *Server) lineWebhook(c *fiber.Ctx) error {
 	switch kind {
 	case "storefront":
 		go s.handleStorefront(token, env.Events)
+	case "client":
+		if owner == nil {
+			return fiber.NewError(fiber.StatusInternalServerError, "client channel without client_id")
+		}
+		go s.handleSecretary(*owner, token, env.Events)
 	default:
-		// TODO(secretary side, later): the client's own OA. owner holds its client_id.
-		log.Printf("line webhook channel=%s kind=%s events=%d (secretary flow not built yet)", channelID, kind, len(env.Events))
+		log.Printf("line webhook channel=%s kind=%s events=%d (unknown kind)", channelID, kind, len(env.Events))
 	}
 	return c.SendStatus(fiber.StatusOK)
 }

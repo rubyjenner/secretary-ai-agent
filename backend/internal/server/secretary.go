@@ -1,0 +1,348 @@
+package server
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"log"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"secretary-ai-agent/backend/internal/linebot"
+	"secretary-ai-agent/backend/internal/qamatch"
+)
+
+// Secretary bot: a client's OWN LINE OA (line_channels.kind = 'client').
+// The tenant always comes from the channel the event arrived on (client_id),
+// never from the message. Who may use it:
+//   - the owner (clients.owner_line_user_id: the manager who requested the service)
+//   - active members (members table), who join with an invite code the owner creates here.
+//
+// LINE user ids are the same across OAs under one LINE Provider, which is why all OAs
+// must be created under the shared Provider: it lets the owner's id from the storefront
+// OA be recognised here.
+//
+// Rich menu buttons send these words as text: Sales Campaign, Training, Application,
+// Appointment, Documents, Q&A. Only Q&A is built; the rest wait for partner requirements.
+
+const (
+	inviteTTL        = 7 * 24 * time.Hour
+	maxOpenInvites   = 20
+	maxQuestionRunes = 500
+	maxReplyRunes    = 4800 // LINE text messages are limited to 5000 characters
+)
+
+// No I, O, 0, 1: easy to misread when typed from a screenshot.
+const inviteAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+var inviteRe = regexp.MustCompile(`^[A-HJ-NP-Z2-9]{8}$`)
+
+// Draft wording: to be reviewed with the partner.
+const (
+	msgSecWelcomeMember = "สวัสดีค่ะ เลขา AI พร้อมช่วยแล้วค่ะ พิมพ์คำถามที่ทีมมักถามได้เลย หรือกดเมนูด้านล่าง"
+	msgSecNotMember     = "คุณยังไม่ได้เป็นสมาชิกของทีมนี้ค่ะ ถ้าได้รับรหัสเชิญ (8 ตัวอักษร) จากผู้ดูแล ส่งรหัสนั้นมาในแชตนี้ได้เลย"
+	msgSecBadCode       = "รหัสเชิญไม่ถูกต้อง หมดอายุ หรือถูกใช้ไปแล้วค่ะ ขอรหัสใหม่จากผู้ดูแลนะคะ"
+	msgSecAlreadyMember = "คุณเป็นสมาชิกของทีมนี้อยู่แล้วค่ะ พิมพ์คำถามได้เลย"
+	msgSecBlocked       = "บัญชีนี้ยังใช้งานไม่ได้ค่ะ กรุณาติดต่อผู้ดูแลของทีม"
+	msgSecJoined        = "ยินดีต้อนรับเข้าทีมค่ะ ตอนนี้ใช้เลขา AI ได้แล้ว พิมพ์คำถามที่ต้องการได้เลย"
+	msgSecQAHelp        = "พิมพ์คำถามที่ต้องการได้เลยค่ะ เช่น ลางานต้องแจ้งล่วงหน้ากี่วัน"
+	msgSecOwnerOnly     = "เมนูนี้สำหรับผู้ดูแลของทีมเท่านั้นค่ะ"
+	msgSecNoAnswer      = "ขออภัยค่ะ ยังไม่มีคำตอบสำหรับเรื่องนี้ ส่งเรื่องให้ผู้ดูแลช่วยเพิ่มแล้วนะคะ"
+	msgSecTooManyCodes  = "มีรหัสเชิญที่ยังไม่ถูกใช้ครบ %d รหัสแล้วค่ะ รอให้ใช้หรือหมดอายุก่อนค่อยสร้างใหม่"
+	msgSecError         = "ขออภัยค่ะ ระบบขัดข้องชั่วคราว ลองใหม่อีกครั้งนะคะ"
+	msgSecComingSoon    = "เมนู %s ยังอยู่ระหว่างพัฒนาค่ะ"
+)
+
+// Rich menu words (lower-cased) -> label. Matched exactly, so a question that merely
+// mentions "training" still goes to Q&A.
+var secretaryMenus = map[string]string{
+	"sales campaign": "Sales Campaign",
+	"training":       "Training",
+	"application":    "Application",
+	"appointment":    "Appointment",
+	"documents":      "Documents",
+}
+
+type secRole int
+
+const (
+	roleNone secRole = iota
+	roleMember
+	roleOwner
+	roleBlocked // a member row exists but is not active
+)
+
+type secUser struct {
+	role     secRole
+	memberID *string // nil for the owner (not a members row)
+	teamID   *string
+}
+
+func (s *Server) handleSecretary(clientID, token string, events []lineEvent) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	for _, ev := range events {
+		if ev.ReplyToken == "" || ev.Source.UserID == "" {
+			continue
+		}
+		var replies []string
+		switch {
+		case ev.Type == "follow":
+			replies = s.secretaryWelcome(ctx, clientID, ev.Source.UserID)
+		case ev.Type == "message" && ev.Message.Type == "text":
+			replies = s.secretaryReply(ctx, clientID, ev.Source.UserID, strings.TrimSpace(ev.Message.Text))
+		default:
+			continue
+		}
+		if err := linebot.ReplyText(ctx, token, ev.ReplyToken, replies...); err != nil {
+			log.Printf("secretary reply: %v", err)
+		}
+	}
+}
+
+func (s *Server) secretaryWelcome(ctx context.Context, clientID, userID string) []string {
+	u, err := s.secretaryUser(ctx, clientID, userID)
+	if err != nil {
+		log.Printf("secretary welcome: %v", err)
+		return []string{msgSecError}
+	}
+	if u.role == roleOwner || u.role == roleMember {
+		return []string{msgSecWelcomeMember}
+	}
+	return []string{msgSecNotMember}
+}
+
+func (s *Server) secretaryUser(ctx context.Context, clientID, userID string) (secUser, error) {
+	var isOwner bool
+	if err := s.db.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM clients WHERE id = $1 AND owner_line_user_id = $2)`,
+		clientID, userID).Scan(&isOwner); err != nil {
+		return secUser{}, err
+	}
+	if isOwner {
+		return secUser{role: roleOwner}, nil
+	}
+	var id, status string
+	var team *string
+	err := s.db.QueryRow(ctx,
+		`SELECT id::text, status, team_id::text FROM members WHERE client_id = $1 AND line_user_id = $2`,
+		clientID, userID).Scan(&id, &status, &team)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return secUser{role: roleNone}, nil
+	}
+	if err != nil {
+		return secUser{}, err
+	}
+	if status != "active" {
+		return secUser{role: roleBlocked}, nil
+	}
+	return secUser{role: roleMember, memberID: &id, teamID: team}, nil
+}
+
+func (s *Server) secretaryReply(ctx context.Context, clientID, userID, text string) []string {
+	if text == "" {
+		return []string{msgSecQAHelp}
+	}
+	u, err := s.secretaryUser(ctx, clientID, userID)
+	if err != nil {
+		log.Printf("secretary user: %v", err)
+		return []string{msgSecError}
+	}
+
+	switch u.role {
+	case roleBlocked:
+		return []string{msgSecBlocked}
+	case roleNone:
+		if code := strings.ToUpper(text); inviteRe.MatchString(code) {
+			return s.claimInvite(ctx, clientID, userID, code)
+		}
+		return []string{msgSecNotMember}
+	}
+
+	lower := strings.ToLower(text)
+	switch {
+	case lower == "q&a" || lower == "q & a":
+		return []string{msgSecQAHelp}
+	case secretaryMenus[lower] != "":
+		return []string{fmt.Sprintf(msgSecComingSoon, secretaryMenus[lower])}
+	case text == "เชิญสมาชิก":
+		if u.role != roleOwner {
+			return []string{msgSecOwnerOnly}
+		}
+		return s.createInvite(ctx, clientID)
+	}
+	return s.answerQuestion(ctx, clientID, u, text)
+}
+
+func (s *Server) answerQuestion(ctx context.Context, clientID string, u secUser, text string) []string {
+	rows, err := s.db.Query(ctx,
+		`SELECT id::text, question, answer, keywords
+		   FROM qa_items
+		  WHERE client_id = $1 AND status = 'active'
+		    AND (team_ids IS NULL OR $3 OR $2::uuid = ANY(team_ids))`,
+		clientID, u.teamID, u.role == roleOwner)
+	if err != nil {
+		log.Printf("secretary qa: %v", err)
+		return []string{msgSecError}
+	}
+	defer rows.Close()
+
+	var items []qamatch.Item
+	for rows.Next() {
+		var it qamatch.Item
+		if err := rows.Scan(&it.ID, &it.Question, &it.Answer, &it.Keywords); err != nil {
+			log.Printf("secretary qa scan: %v", err)
+			return []string{msgSecError}
+		}
+		items = append(items, it)
+	}
+	if err := rows.Err(); err != nil {
+		log.Printf("secretary qa rows: %v", err)
+		return []string{msgSecError}
+	}
+
+	res := qamatch.Match(text, items)
+	switch res.Kind {
+	case qamatch.Exact, qamatch.Keyword, qamatch.Similar:
+		return []string{clip(res.Best.Answer)}
+	case qamatch.Ambiguous:
+		var b strings.Builder
+		b.WriteString("ไม่แน่ใจว่าคุณหมายถึงข้อไหนค่ะ\n")
+		for i, c := range res.Candidates {
+			fmt.Fprintf(&b, "%d) %s\n", i+1, c.Question)
+		}
+		b.WriteString("พิมพ์คำถามที่ต้องการอีกครั้งได้เลยค่ะ")
+		return []string{b.String()}
+	}
+
+	s.logUnanswered(ctx, clientID, u.memberID, text)
+	return []string{msgSecNoAnswer}
+}
+
+// logUnanswered keeps a question the bot could not answer so the admin can turn it into
+// a Q&A. The same open text is stored once. The text is not written to the server log.
+func (s *Server) logUnanswered(ctx context.Context, clientID string, memberID *string, text string) {
+	r := []rune(text)
+	if len(r) > maxQuestionRunes {
+		text = string(r[:maxQuestionRunes])
+	}
+	_, err := s.db.Exec(ctx,
+		`INSERT INTO qa_unanswered (client_id, member_id, text)
+		 SELECT $1::uuid, $2::uuid, $3::text
+		  WHERE NOT EXISTS (
+		    SELECT 1 FROM qa_unanswered WHERE client_id = $1::uuid AND NOT resolved AND text = $3::text)`,
+		clientID, memberID, text)
+	if err != nil {
+		log.Printf("log unanswered: %v", err)
+	}
+}
+
+// createInvite makes a single-use code (valid 7 days) for this client only.
+// TODO(partner): does the owner count toward the package's max_members, and is approval needed?
+func (s *Server) createInvite(ctx context.Context, clientID string) []string {
+	var open int
+	if err := s.db.QueryRow(ctx,
+		`SELECT count(*) FROM invites WHERE client_id = $1 AND used_by IS NULL AND expires_at > now()`,
+		clientID).Scan(&open); err != nil {
+		log.Printf("invite count: %v", err)
+		return []string{msgSecError}
+	}
+	if open >= maxOpenInvites {
+		return []string{fmt.Sprintf(msgSecTooManyCodes, maxOpenInvites)}
+	}
+
+	for attempt := 0; attempt < 3; attempt++ {
+		code, err := newInviteCode()
+		if err != nil {
+			log.Printf("invite code: %v", err)
+			return []string{msgSecError}
+		}
+		tag, err := s.db.Exec(ctx,
+			`INSERT INTO invites (client_id, code, expires_at) VALUES ($1, $2, $3) ON CONFLICT (code) DO NOTHING`,
+			clientID, code, time.Now().Add(inviteTTL))
+		if err != nil {
+			log.Printf("invite insert: %v", err)
+			return []string{msgSecError}
+		}
+		if tag.RowsAffected() == 1 {
+			return []string{fmt.Sprintf(
+				"รหัสเชิญ: %s\nใช้ได้ 1 คน หมดอายุใน 7 วัน\nให้ลูกทีมเพิ่มเพื่อน LINE OA นี้ แล้วส่งรหัสนี้มาในแชตได้เลยค่ะ", code)}
+		}
+	}
+	return []string{msgSecError}
+}
+
+func newInviteCode() (string, error) {
+	buf := make([]byte, 8)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	out := make([]byte, 8)
+	for i, b := range buf {
+		// 256 is a multiple of the 32-character alphabet, so the modulo adds no bias.
+		out[i] = inviteAlphabet[int(b)%len(inviteAlphabet)]
+	}
+	return string(out), nil
+}
+
+// claimInvite turns a valid code into an active membership of THIS client. The code is
+// looked up with client_id from the channel, so a code from another client never works here.
+func (s *Server) claimInvite(ctx context.Context, clientID, userID, code string) []string {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		log.Printf("claim begin: %v", err)
+		return []string{msgSecError}
+	}
+	defer tx.Rollback(ctx)
+
+	var inviteID string
+	var team *string
+	err = tx.QueryRow(ctx,
+		`SELECT id::text, team_id::text FROM invites
+		  WHERE client_id = $1 AND code = $2 AND used_by IS NULL AND expires_at > now()
+		  FOR UPDATE`, clientID, code).Scan(&inviteID, &team)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return []string{msgSecBadCode}
+	}
+	if err != nil {
+		log.Printf("claim lookup: %v", err)
+		return []string{msgSecError}
+	}
+
+	// A disabled member must not be able to re-enable themselves with a fresh code.
+	var memberID string
+	err = tx.QueryRow(ctx,
+		`INSERT INTO members (client_id, team_id, line_user_id, status)
+		 VALUES ($1, $2::uuid, $3, 'active')
+		 ON CONFLICT (client_id, line_user_id) DO NOTHING
+		 RETURNING id::text`, clientID, team, userID).Scan(&memberID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return []string{msgSecAlreadyMember}
+	}
+	if err != nil {
+		log.Printf("claim member: %v", err)
+		return []string{msgSecError}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE invites SET used_by = $1 WHERE id = $2`, memberID, inviteID); err != nil {
+		log.Printf("claim mark: %v", err)
+		return []string{msgSecError}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		log.Printf("claim commit: %v", err)
+		return []string{msgSecError}
+	}
+	return []string{msgSecJoined}
+}
+
+func clip(s string) string {
+	r := []rune(s)
+	if len(r) <= maxReplyRunes {
+		return s
+	}
+	return string(r[:maxReplyRunes]) + "…"
+}
