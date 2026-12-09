@@ -210,3 +210,44 @@ td button { padding: 4px 12px; font-size: .9rem; }
   .form .grid2 { grid-template-columns: 1fr; }
   table { display: block; overflow-x: auto; }
 }
+
+/* ขั้นตอนเข้าสู่ระบบฝั่งลูกค้า */
+.how { margin: 0 0 20px; padding-left: 22px; max-width: 60ch; }
+.how li { margin-bottom: 6px; }
+td.actions { white-space: nowrap; }
+
+/* QR ชำระเงิน */
+.payqr { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; margin: 16px 0; }
+.payqr img { background: #fff; padding: 8px; border-radius: 12px; }
+
+/* แนบสลิป */
+.slip { margin: 16px 0; display: grid; gap: 8px; max-width: 420px; }
+a.btn.small { padding: 4px 10px; font-size: 0.85rem; }
+
+/* ตัวเลือกวันที่และเวลา (ช่องวัน + ช่องเวลาแยกกัน, ปฏิทิน และล้อเลื่อนแบบนาฬิกา) */
+.dtf-label { display: block; margin-bottom: 6px; }
+.dtf-row { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.dtf-btn { display: inline-flex; align-items: center; gap: 10px; min-width: 150px; min-height: 46px; font: inherit; color: var(--text); background: var(--input-bg, rgba(0,0,0,.22)); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; cursor: pointer; }
+.dtf-btn svg { flex: none; color: var(--accent); }
+.dtf-clear { width: 34px; height: 34px; padding: 0; border-radius: 50%; font-size: 1.2rem; line-height: 1; }
+.dtf-pop { position: fixed; z-index: 1000; width: 300px; padding: 14px; border-radius: 16px; background: #14241b; color: var(--text, #eef4f0); border: 1px solid var(--line, rgba(255,255,255,.15)); box-shadow: 0 18px 40px rgba(0,0,0,.45); }
+:root[data-theme="light"] .dtf-pop { background: #ffffff; }
+.dtf-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.dtf-head button { width: 36px; height: 36px; padding: 0; border-radius: 50%; font-size: 1.3rem; line-height: 1; }
+.dtf-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.dtf-grid .dow { font-size: .78rem; color: var(--muted); padding: 4px 0; }
+.dtf-grid button { height: 38px; padding: 0; border-radius: 50%; border: 0; background: none; color: inherit; }
+.dtf-grid button:hover { background: var(--accent-soft); }
+.dtf-grid button.today { box-shadow: inset 0 0 0 1px var(--accent); }
+.dtf-grid button.sel { background: var(--accent); color: var(--on-accent, #05170d); font-weight: 600; }
+.wheels { position: relative; display: flex; justify-content: center; align-items: flex-end; gap: 10px; padding-top: 4px; }
+.wheelbox { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.wheelbox small { color: var(--muted); }
+.wheel { list-style: none; margin: 0; padding: 80px 0; width: 84px; height: 200px; overflow-y: scroll; scroll-snap-type: y mandatory; scrollbar-width: none; }
+.wheel::-webkit-scrollbar { display: none; }
+.wheel li { height: 40px; line-height: 40px; text-align: center; scroll-snap-align: center; font-size: 1.4rem; color: var(--muted); cursor: pointer; }
+.wheel li.on { color: inherit; font-weight: 600; }
+.wheels .band { position: absolute; left: 6px; right: 6px; bottom: 80px; height: 40px; border-radius: 10px; background: var(--accent-soft); pointer-events: none; }
+.wheels .wheel, .wheels .wheelbox small, .wheels .colon { position: relative; z-index: 1; }
+.colon { font-size: 1.5rem; font-weight: 600; padding-bottom: 76px; }
+.dtf-foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }

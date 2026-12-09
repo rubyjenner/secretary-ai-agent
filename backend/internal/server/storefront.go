@@ -37,9 +37,9 @@ func statusLabel(s string) string {
 
 // Draft wording: to be reviewed with the partner.
 const (
-	msgGreeting = "สวัสดีค่ะ ยินดีต้อนรับสู่บริการเลขา AI ผ่าน LINE\nเลือกเมนูด้านล่างเพื่อดูข้อมูลบริการ แพ็กเกจ หรือขอใช้บริการได้เลยค่ะ"
+	msgGreeting = "สวัสดีค่ะ ยินดีต้อนรับสู่บริการเลขา AI ผ่าน LINE\nพิมพ์ \"ขอใช้บริการ\" เพื่อสมัครในแชตนี้ได้เลย ใช้เวลาไม่กี่นาที หรือเลือกดูข้อมูลบริการและแพ็กเกจจากเมนูด้านล่างค่ะ\nถ้าสงสัยอะไร กด \"ติดต่อทีมงาน\" ได้ตลอดค่ะ"
 	msgInfo     = "เลขา AI คือผู้ช่วยใน LINE ที่ตอบคำถามซ้ำๆ ของทีมงานคุณ และช่วยงานด้านแคมเปญขาย การอบรม ใบสมัคร นัดหมาย และเอกสาร\n\nขั้นตอน: 1) ขอใช้บริการ 2) ชำระเงิน 3) รับ LINE OA เลขาเป็นของทีมคุณเอง แล้วเชิญลูกน้องเข้ามาใช้\nข้อมูลของแต่ละทีมแยกจากกัน ไม่ปะปนกับรายอื่นค่ะ"
-	msgRequest  = "กรอกข้อมูลขอใช้บริการได้ที่\n%s\nส่งเสร็จจะได้รหัสคำขอ 6 ตัวอักษร ส่งรหัสนั้นมาในแชตนี้เพื่อติดตามสถานะได้เลยค่ะ"
+	msgRequest  = "พิมพ์ ขอใช้บริการ เพื่อสมัครในแชตนี้ได้เลยค่ะ (ตอบทีละข้อ ใช้เวลาไม่กี่นาที)\nหรือกรอกที่เว็บ: %s\nส่งเสร็จจะได้รหัสคำขอ 6 ตัวอักษร ส่งรหัสนั้นมาในแชตนี้เพื่อผูกกับ LINE นี้ค่ะ"
 	msgFallback = "พิมพ์ชื่อเมนูได้เลยค่ะ เช่น ข้อมูลบริการ แพ็กเกจ ขอใช้บริการ ชำระเงิน สถานะ หรือติดต่อทีมงาน"
 	msgNotFound = "ไม่พบรหัสคำขอนี้ค่ะ ตรวจสอบรหัส 6 ตัวอักษรอีกครั้ง หรือรหัสนี้ถูกผูกกับ LINE อื่นไปแล้ว"
 	msgNoReq    = "ยังไม่พบคำขอของคุณค่ะ กด ขอใช้บริการ เพื่อเริ่มต้น หรือส่งรหัสคำขอ 6 ตัวอักษรที่ได้จากหน้าเว็บมาในแชตนี้"
@@ -54,16 +54,18 @@ func (s *Server) handleStorefront(token string, events []lineEvent) {
 		if ev.ReplyToken == "" {
 			continue
 		}
-		var replies []string
+		var replies []linebot.Message
 		switch {
 		case ev.Type == "follow":
-			replies = []string{msgGreeting}
+			replies = textMessages(msgGreeting)
 		case ev.Type == "message" && ev.Message.Type == "text":
-			replies = s.storefrontReply(ctx, ev.Source.UserID, strings.TrimSpace(ev.Message.Text))
+			replies = s.storefrontMessages(ctx, ev.Source.UserID, strings.TrimSpace(ev.Message.Text))
+		case ev.Type == "message" && ev.Message.Type == "image":
+			replies = s.storefrontSlip(ctx, token, ev.Source.UserID, ev.Message.ID)
 		default:
 			continue
 		}
-		if err := linebot.ReplyText(ctx, token, ev.ReplyToken, replies...); err != nil {
+		if err := linebot.Reply(ctx, token, ev.ReplyToken, replies...); err != nil {
 			log.Printf("storefront reply: %v", err)
 		}
 	}
@@ -96,6 +98,8 @@ func (s *Server) storefrontReply(ctx context.Context, userID, text string) []str
 		return s.packagesText(ctx)
 	case strings.Contains(text, "ขอใช้บริการ"):
 		return []string{fmt.Sprintf(msgRequest, s.cfg.PublicWebURL)}
+	case strings.Contains(text, "โอนแล้ว"), strings.Contains(text, "โอนเงินแล้ว"):
+		return s.paymentClaimed(ctx, userID)
 	case strings.Contains(text, "ชำระเงิน"):
 		return s.paymentText(ctx, userID)
 	case strings.Contains(text, "สถานะ"):
@@ -153,23 +157,30 @@ func (s *Server) packagesText(ctx context.Context) []string {
 }
 
 func (s *Server) paymentText(ctx context.Context, userID string) []string {
-	var name, status string
+	var name, status, payStatus string
+	var code *string
 	var amount int64
 	err := s.db.QueryRow(ctx,
-		`SELECT c.name, c.status, COALESCE(p.price_satang, 0)
+		`SELECT c.name, c.status, COALESCE(p.price_satang, 0), c.request_code,
+		        COALESCE((SELECT pay.status FROM payments pay WHERE pay.client_id = c.id ORDER BY pay.created_at DESC LIMIT 1), '')
 		   FROM clients c LEFT JOIN packages p ON p.id = c.package_id
 		  WHERE c.owner_line_user_id = $1
 		  ORDER BY (c.status = 'awaiting_payment') DESC, c.created_at DESC LIMIT 1`,
-		userID).Scan(&name, &status, &amount)
+		userID).Scan(&name, &status, &amount, &code, &payStatus)
 	if err != nil {
 		return []string{msgNoPay}
 	}
-	if status != "awaiting_payment" {
+	if payStatus == "verifying" {
+		return []string{fmt.Sprintf("คำขอ \"%s\" ได้รับสลิปแล้วค่ะ ทีมงานกำลังตรวจสอบยอดและตั้งค่า LINE OA ให้ไปพร้อมกัน\nสถานะตอนนี้: %s", name, statusLabel(status))}
+	}
+	if payStatus != "pending" {
 		// Already paid (or finished): say where the request is rather than "nothing to pay".
 		return []string{fmt.Sprintf("คำขอ \"%s\" ชำระเงินเรียบร้อยแล้ว ไม่ต้องชำระเพิ่มค่ะ\nสถานะตอนนี้: %s", name, statusLabel(status))}
 	}
-	// TODO(payment): send the real payment link / QR once the channel is chosen.
-	return []string{fmt.Sprintf("คำขอ \"%s\" ยอดชำระ %.0f บาท\nช่องทางชำระเงินกำลังเตรียมค่ะ", name, float64(amount)/100)}
+	if code == nil || s.getPaymentSettings(ctx).PromptPayID == "" {
+		return []string{fmt.Sprintf("คำขอ \"%s\" ยอดชำระ %.0f บาท\nช่องทางชำระเงินกำลังเตรียมค่ะ", name, float64(amount)/100)}
+	}
+	return []string{fmt.Sprintf("คำขอ \"%s\" ยอดชำระ %.0f บาท\nสแกนจ่ายด้วย PromptPay ที่หน้านี้ได้เลยค่ะ:\n%s/#pay=%s\nโอนแล้วแนบสลิปที่หน้านี้ ทีมงานจะตรวจสอบและยืนยันให้ แล้วแจ้งกลับค่ะ", name, float64(amount)/100, s.cfg.PublicWebURL, *code)}
 }
 
 func (s *Server) statusText(ctx context.Context, userID string) []string {
@@ -202,4 +213,27 @@ func (s *Server) statusText(ctx context.Context, userID string) []string {
 		return []string{msgNoReq}
 	}
 	return []string{strings.Join(lines, "\n")}
+}
+
+// paymentClaimed: the customer says they paid. A plain PromptPay QR gives no callback, so this
+// only alerts the team to check the bank account; it never marks anything as paid.
+func (s *Server) paymentClaimed(ctx context.Context, userID string) []string {
+	var name, status string
+	var code *string
+	err := s.db.QueryRow(ctx,
+		`SELECT name, status, request_code FROM clients
+		  WHERE owner_line_user_id = $1
+		  ORDER BY (status = 'awaiting_payment') DESC, created_at DESC LIMIT 1`, userID).Scan(&name, &status, &code)
+	if err != nil {
+		return []string{msgNoPay}
+	}
+	if status != "awaiting_payment" {
+		return []string{fmt.Sprintf("คำขอ \"%s\" ชำระเงินเรียบร้อยแล้ว ไม่ต้องชำระเพิ่มค่ะ\nสถานะตอนนี้: %s", name, statusLabel(status))}
+	}
+	c := ""
+	if code != nil {
+		c = *code
+	}
+	go s.notifyTeam(fmt.Sprintf("ลูกค้าแจ้งว่าโอนเงินแล้ว: %s (รหัส %s)\nตรวจยอดในแอปธนาคาร แล้วกดยืนยันที่ %s ส่วนกลาง > การชำระเงิน", name, c, s.cfg.PublicWebURL))
+	return []string{"รับแจ้งแล้วค่ะ ทีมงานจะตรวจสอบยอดและยืนยันให้ เสร็จแล้วจะแจ้งในแชทนี้ค่ะ"}
 }

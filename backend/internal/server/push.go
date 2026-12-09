@@ -50,3 +50,19 @@ func (s *Server) notifyOwner(clientID string, texts ...string) {
 		log.Printf("notify owner: %v", err)
 	}
 }
+
+// notifyTeam alerts the team members listed in TEAM_LINE_USER_IDS from the storefront OA.
+// Run it in a goroutine. Keep the text short and free of personal data: it only says that
+// something needs attention and where to look.
+func (s *Server) notifyTeam(text string) {
+	if len(s.cfg.TeamLineUserIDs) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	for _, id := range s.cfg.TeamLineUserIDs {
+		if err := s.pushToUser(ctx, id, text); err != nil {
+			log.Printf("notify team: %v", err)
+		}
+	}
+}

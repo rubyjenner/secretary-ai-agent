@@ -1,6 +1,9 @@
 package config
 
-import "os"
+import (
+	"os"
+	"strings"
+)
 
 type Config struct {
 	Addr        string
@@ -9,6 +12,11 @@ type Config struct {
 	SecretKey   string
 	// PublicWebURL is the public address of the web app (used in LINE replies).
 	PublicWebURL string
+	// PromptPayID receives customer payments (mobile number, 13-digit ID or e-wallet ID). Empty = no QR.
+	PromptPayID string
+	// TeamLineUserIDs are LINE user ids (as seen by the storefront OA) of team members who get
+	// alerts about new requests, payment claims and new messages. Comma separated. Empty = no alerts.
+	TeamLineUserIDs []string
 	// Optional first admin, created at startup only when no platform admin exists yet.
 	BootstrapAdminEmail    string
 	BootstrapAdminPassword string
@@ -21,6 +29,8 @@ func Load() Config {
 		AppEnv:                 get("APP_ENV", "dev"),
 		SecretKey:              get("SECRET_KEY", ""),
 		PublicWebURL:           get("PUBLIC_WEB_URL", "http://localhost:5173"),
+		PromptPayID:            get("PROMPTPAY_ID", ""),
+		TeamLineUserIDs:        splitList(get("TEAM_LINE_USER_IDS", "")),
 		BootstrapAdminEmail:    get("BOOTSTRAP_ADMIN_EMAIL", ""),
 		BootstrapAdminPassword: get("BOOTSTRAP_ADMIN_PASSWORD", ""),
 	}
@@ -31,4 +41,14 @@ func get(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+func splitList(v string) []string {
+	var out []string
+	for _, p := range strings.Split(v, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }

@@ -1,13 +1,17 @@
 import { useEffect, useState } from "react";
+import QRCode from "qrcode";
 import { api, baht } from "../api";
 import { Icon } from "../icons";
 import { requestSteps, statusLabel } from "../labels";
 
 type Pkg = { id: string; name: string; description: string; price_satang: number; max_members: number | null };
 type Created = { id: string; request_code: string; status: string; amount_satang: number };
-type Tracked = { name: string; status: string; package: string | null; amount_satang: number; basic_id: string | null };
+type Tracked = { name: string; status: string; package: string | null; amount_satang: number; basic_id: string | null; slip_pending?: boolean; payment_status?: string };
 
 const steps = ["เลือกแพ็กเกจ", "กรอกข้อมูล", "ชำระเงิน", "รับ LINE OA เลขา"];
+
+// The customer still has to pay (first time, or again after the team rejected a slip).
+const needsPay = (t: Tracked) => t.payment_status === "pending" && ["awaiting_payment", "creating_oa", "ready"].includes(t.status);
 
 // What the customer should do (or wait for) at each status.
 function nextStep(t: Tracked, code: string): { title: string; body: string; link?: { href: string; label: string } } {
@@ -15,23 +19,112 @@ function nextStep(t: Tracked, code: string): { title: string; body: string; link
     case "awaiting_payment":
       return {
         title: "ขั้นต่อไป: ชำระเงิน",
-        body: `ยอดชำระ ${baht(t.amount_satang)} ช่องทางชำระเงินกำลังเตรียม เมื่อพร้อมจะแจ้งใน LINE ที่คุณส่งรหัส ${code} ไว้`,
+        body: `ยอดชำระ ${baht(t.amount_satang)} สแกน QR ด้านบนเพื่อจ่าย (ถ้ายังไม่เห็น QR ช่องทางชำระเงินกำลังเตรียม จะแจ้งใน LINE ที่คุณส่งรหัส ${code} ไว้)`,
       };
     case "paid":
     case "creating_oa":
+      if (t.payment_status === "pending") {
+        return {
+          title: "สลิปยังไม่ผ่านการตรวจสอบ กรุณาส่งสลิปใหม่",
+          body: "ทีมงานตรวจสลิปแล้วยังไม่ตรงกับยอดหรือบัญชี ตรวจสอบแล้วแนบสลิปใหม่ด้านบน ทีมงานตั้งค่า LINE OA ให้ต่อไปได้ระหว่างนี้",
+        };
+      }
       return {
         title: "ขั้นต่อไป: รอทีมงานสร้าง LINE OA เลขาให้",
-        body: "ได้รับการชำระเงินแล้ว ทีมงานกำลังตั้งค่า LINE OA เลขาของคุณ เสร็จแล้วจะแจ้งใน LINE ที่คุณส่งรหัสคำขอไว้ ไม่ต้องทำอะไรเพิ่ม",
+        body:
+          t.payment_status === "verifying"
+            ? "ได้รับสลิปแล้ว ทีมงานกำลังตรวจสอบยอดและตั้งค่า LINE OA เลขาของคุณไปพร้อมกัน เสร็จแล้วจะแจ้งใน LINE ที่คุณส่งรหัสคำขอไว้ ไม่ต้องทำอะไรเพิ่ม"
+            : "ได้รับการชำระเงินแล้ว ทีมงานกำลังตั้งค่า LINE OA เลขาของคุณ เสร็จแล้วจะแจ้งใน LINE ที่คุณส่งรหัสคำขอไว้ ไม่ต้องทำอะไรเพิ่ม",
       };
     case "ready":
       return {
         title: "LINE OA เลขาของคุณพร้อมแล้ว",
-        body: "เพิ่มเพื่อน LINE OA เลขาของคุณแล้วเริ่มใช้งานได้เลย (การเชิญสมาชิกในทีมยังอยู่ระหว่างพัฒนา)",
+        body:
+          t.payment_status === "pending"
+            ? "LINE OA พร้อมใช้งานแล้ว แต่สลิปของคุณยังไม่ผ่านการตรวจสอบ กรุณาส่งสลิปใหม่ด้านบน"
+            : "เพิ่มเพื่อน LINE OA เลขาของคุณแล้วเริ่มใช้งานได้เลย",
         link: t.basic_id ? { href: `https://line.me/R/ti/p/${t.basic_id}`, label: `เพิ่มเพื่อน ${t.basic_id}` } : undefined,
       };
     default:
       return { title: "รับเรื่องแล้ว", body: "ทีมงานได้รับคำขอของคุณแล้ว" };
   }
+}
+
+// Shows the PromptPay QR for a request that is waiting for payment. Renders nothing when the
+// team has not set up PromptPay yet (the backend then answers 404).
+function PayQR({ code, amount }: { code: string; amount: number }) {
+  const [img, setImg] = useState("");
+  const [unavailable, setUnavailable] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    api<{ payload: string }>(`/api/public/requests/${code}/payment`)
+      .then((r) => QRCode.toDataURL(r.payload, { margin: 1, width: 280, errorCorrectionLevel: "M" }))
+      .then((u) => alive && setImg(u))
+      .catch(() => alive && setUnavailable(true));
+    return () => {
+      alive = false;
+    };
+  }, [code]);
+  if (unavailable) return null;
+  return (
+    <div className="payqr">
+      {img ? <img src={img} alt={`QR PromptPay ยอด ${baht(amount)}`} width={280} height={280} /> : <p className="hint">กำลังสร้าง QR...</p>}
+      <div>
+        <strong>สแกนจ่ายด้วยแอปธนาคาร</strong>
+        <p>ยอด {baht(amount)} (ยอดถูกใส่ใน QR แล้ว ไม่ต้องกรอกเอง)</p>
+        <p className="hint">โอนเสร็จแล้วแนบสลิปด้านล่าง ทีมงานจะตรวจสอบและยืนยัน ระบบจะอัปเดตสถานะและแจ้งใน LINE ให้</p>
+      </div>
+    </div>
+  );
+}
+
+// Shrinks a phone photo before upload (the server accepts up to 3 MB) and returns a JPEG.
+async function shrinkImage(file: File): Promise<Blob> {
+  const bmp = await createImageBitmap(file);
+  const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bmp.width * scale);
+  canvas.height = Math.round(bmp.height * scale);
+  canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  return new Promise((resolve, reject) =>
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("แปลงรูปไม่สำเร็จ"))), "image/jpeg", 0.85),
+  );
+}
+
+// Lets the customer send the transfer slip after paying. The team checks it and confirms.
+function SlipUpload({ code, pending, onSent }: { code: string; pending: boolean; onSent: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [sent, setSent] = useState(false);
+
+  const pick = async (file: File | undefined) => {
+    if (!file) return;
+    setBusy(true);
+    setError("");
+    try {
+      const blob = await shrinkImage(file);
+      const form = new FormData();
+      form.append("slip", blob, "slip.jpg");
+      const res = await fetch(`/api/public/requests/${code}/slip`, { method: "POST", body: form, credentials: "same-origin" });
+      if (!res.ok) throw new Error((await res.text()) || "ส่งสลิปไม่สำเร็จ");
+      setSent(true);
+      onSent();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "ส่งสลิปไม่สำเร็จ");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="slip">
+      <strong>โอนแล้ว? แนบสลิปที่นี่</strong>
+      {(pending || sent) && <p className="hint">ส่งสลิปแล้ว รอทีมงานตรวจสอบและยืนยัน เสร็จแล้วจะแจ้งใน LINE ส่งสลิปใหม่ได้ถ้าส่งผิด</p>}
+      <input type="file" accept="image/jpeg,image/png,image/*" disabled={busy} onChange={(e) => pick(e.target.files?.[0])} />
+      {busy && <p className="hint">กำลังส่ง...</p>}
+      {error && <p className="error">{error}</p>}
+    </div>
+  );
 }
 
 function Progress({ status }: { status: string }) {
@@ -48,20 +141,42 @@ function Progress({ status }: { status: string }) {
   );
 }
 
+// Like useState, but the value also lives in sessionStorage, so what the customer typed (or the
+// request they just made) is still there after they visit another page and come back.
+function useSaved<T>(key: string, initial: T): [T, (v: T) => void] {
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const raw = window.sessionStorage.getItem("store:" + key);
+      return raw === null ? initial : (JSON.parse(raw) as T);
+    } catch {
+      return initial;
+    }
+  });
+  const set = (v: T) => {
+    setValue(v);
+    try {
+      window.sessionStorage.setItem("store:" + key, JSON.stringify(v));
+    } catch {
+      /* private mode or blocked storage: keep working without saving */
+    }
+  };
+  return [value, set];
+}
+
 export function Store() {
   const [packages, setPackages] = useState<Pkg[]>([]);
   const [loadError, setLoadError] = useState("");
 
-  const [name, setName] = useState("");
-  const [ownerName, setOwnerName] = useState("");
-  const [ownerEmail, setOwnerEmail] = useState("");
-  const [members, setMembers] = useState("5");
-  const [pkgId, setPkgId] = useState("");
-  const [consent, setConsent] = useState(false);
+  const [name, setName] = useSaved("name", "");
+  const [ownerName, setOwnerName] = useSaved("ownerName", "");
+  const [ownerEmail, setOwnerEmail] = useSaved("ownerEmail", "");
+  const [members, setMembers] = useSaved("members", "5");
+  const [pkgId, setPkgId] = useSaved("pkgId", "");
+  const [consent, setConsent] = useState(false); // not saved on purpose: consent is given again each visit
   const [submitError, setSubmitError] = useState("");
-  const [created, setCreated] = useState<Created | null>(null);
+  const [created, setCreated] = useSaved<Created | null>("created", null);
 
-  const [code, setCode] = useState("");
+  const [code, setCode] = useSaved("code", "");
   const [tracked, setTracked] = useState<Tracked | null>(null);
   const [trackError, setTrackError] = useState("");
 
@@ -69,7 +184,8 @@ export function Store() {
     api<Pkg[]>("/api/public/packages")
       .then((p) => {
         setPackages(p);
-        if (p.length > 0) setPkgId(p[0].id);
+        // keep the package the customer picked earlier if it still exists
+        if (p.length > 0 && !p.some((x) => x.id === pkgId)) setPkgId(p[0].id);
       })
       .catch(() => setLoadError("เชื่อมต่อ backend ไม่ได้ ตรวจสอบว่า docker compose รันอยู่"));
   }, []);
@@ -83,6 +199,19 @@ export function Store() {
       setTrackError("ไม่พบรหัสคำขอนี้");
     }
   };
+
+  // A link from the bot (#pay=CODE) opens that request straight away. Otherwise, coming back to
+  // this page after a request was made reloads its latest status.
+  useEffect(() => {
+    const h = window.location.hash;
+    if (h.startsWith("#pay=")) {
+      const c = h.slice(5).trim().toUpperCase().slice(0, 6);
+      setCode(c);
+      track(c);
+    } else if (created) {
+      track(created.request_code);
+    }
+  }, []);
 
   const submit = async () => {
     setSubmitError("");
@@ -171,6 +300,10 @@ export function Store() {
           <p className="hint">รหัสคำขอของคุณ (เก็บไว้ติดตามสถานะ)</p>
           <p className="code">{created.request_code}</p>
           <p>ยอดชำระ {baht(created.amount_satang)} · ส่งรหัสนี้ใน LINE OA ตัวแรกเพื่อติดตามสถานะได้เลย</p>
+          {tracked && needsPay(tracked) && <PayQR code={created.request_code} amount={created.amount_satang} />}
+          {tracked && (needsPay(tracked) || tracked.payment_status === "verifying") && (
+            <SlipUpload code={created.request_code} pending={!!tracked.slip_pending} onSent={() => track(created.request_code)} />
+          )}
           {tracked?.status === "awaiting_payment" && (
             <button onClick={simulatePay}>จำลองชำระเงิน (ใช้ตอนพัฒนาเท่านั้น)</button>
           )}
@@ -190,6 +323,12 @@ export function Store() {
               <strong>{tracked.name}</strong> <span className={`chip ${tracked.status}`}>{statusLabel(tracked.status)}</span>
             </p>
             <Progress status={tracked.status} />
+            {(needsPay(tracked) || tracked.payment_status === "verifying") && !created && (
+              <>
+                <PayQR code={code.trim().toUpperCase()} amount={tracked.amount_satang} />
+                <SlipUpload code={code.trim().toUpperCase()} pending={!!tracked.slip_pending} onSent={() => track(code)} />
+              </>
+            )}
             {(() => {
               const n = nextStep(tracked, code.trim().toUpperCase());
               return (

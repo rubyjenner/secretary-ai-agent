@@ -10,7 +10,11 @@ const paths: Record<string, string> = {
   grid: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
   alert: "M12 9v4M12 17v.5M10.3 3.9L2.4 18a2 2 0 001.7 3h15.8a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z",
   check: "M5 13l4 4L19 7",
+  folder: "M3 6a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V6z",
   logout: "M9 4H5a2 2 0 00-2 2v12a2 2 0 002 2h4M16 8l4 4-4 4M20 12H9",
+  campaign: "M4 4h16v12H4zM8 20h8M12 16v4M7 8h10M7 12h6",
+  training: "M4 4h16v16H4zM8 8h8M8 12h8M8 16h5",
+  application: "M7 3h10v4H7zM5 5H3v16h18V5h-2M8 12l2 2 5-5M8 17h8",
 };
 
 export function Icon({ name, size = 18 }: { name: keyof typeof paths | string; size?: number }) {

@@ -168,6 +168,6 @@ CREATE TABLE audit_log (
 
 -- ---------- dev seed (mock data only) ----------
 INSERT INTO clients (id, name, status, owner_name) VALUES
-  ('11111111-1111-1111-1111-111111111111', 'ลูกค้าตัวอย่าง A', 'ready', 'พี่เอ (mock)');
+  ('11111111-1111-1111-1111-111111111111', 'ลูกค้าตัวอย่าง', 'ready', 'คุณตัวอย่าง (mock)');
 INSERT INTO qa_items (client_id, question, answer, category, keywords) VALUES
   ('11111111-1111-1111-1111-111111111111', 'ลางานต้องแจ้งล่วงหน้ากี่วัน', 'ตัวอย่างคำตอบ (ข้อมูลจำลอง)', 'ลางาน', ARRAY['ลา','ลาป่วย','ลากิจ']);

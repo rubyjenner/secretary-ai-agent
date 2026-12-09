@@ -27,12 +27,15 @@ type clientRow struct {
 	Status    string    `json:"status"`
 	BasicID   *string   `json:"basic_id"`
 	CreatedAt time.Time `json:"created_at"`
+	// PaymentStatus is the latest payment of the request (pending, verifying, paid...).
+	PaymentStatus *string `json:"payment_status"`
 }
 
 // whereClause must be a constant fragment written in this file (never user input).
 func (s *Server) queryClients(ctx context.Context, whereClause string) ([]clientRow, error) {
 	rows, err := s.db.Query(ctx,
-		`SELECT c.id::text, c.name, c.owner_name, c.expected_members, p.name, c.status, lc.basic_id, c.created_at
+		`SELECT c.id::text, c.name, c.owner_name, c.expected_members, p.name, c.status, lc.basic_id, c.created_at,
+		        (SELECT pay.status FROM payments pay WHERE pay.client_id = c.id ORDER BY pay.created_at DESC LIMIT 1)
 		   FROM clients c
 		   LEFT JOIN packages p ON p.id = c.package_id
 		   LEFT JOIN line_channels lc ON lc.client_id = c.id AND lc.kind = 'client' `+
@@ -45,7 +48,7 @@ func (s *Server) queryClients(ctx context.Context, whereClause string) ([]client
 	out := []clientRow{}
 	for rows.Next() {
 		var r clientRow
-		if err := rows.Scan(&r.ID, &r.Name, &r.Owner, &r.Members, &r.Package, &r.Status, &r.BasicID, &r.CreatedAt); err != nil {
+		if err := rows.Scan(&r.ID, &r.Name, &r.Owner, &r.Members, &r.Package, &r.Status, &r.BasicID, &r.CreatedAt, &r.PaymentStatus); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -71,10 +74,14 @@ func (s *Server) listClients(c *fiber.Ctx) error {
 	return c.JSON(out)
 }
 
-// attachChannel links a LINE OA that a person created for a paid client, and
-// moves the client to "ready". This is the semi-automatic "create the OA" step:
-// LINE has no public API we know of for creating an OA, so a person creates it
-// (under the shared LINE Provider) and registers it here. TODO: confirm with the partner.
+// attachChannel links a LINE OA that a person created for a paid client. This is the
+// semi-automatic "create the OA" step: LINE has no public API we know of for creating an OA,
+// so a person creates it (under the shared LINE Provider) and registers it here.
+//
+// Delivery gate: binding the OA can happen before the payment is confirmed (the slow part is
+// done in parallel), but the client only becomes "ready" and gets the add-friend link once
+// the payment is confirmed (see releaseIfReady). Until then the status stays "creating_oa".
+// While it is held, attaching again replaces the OA (fixes a typo in the secret or token).
 func (s *Server) attachChannel(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if _, err := uuid.Parse(id); err != nil {
@@ -90,6 +97,8 @@ func (s *Server) attachChannel(c *fiber.Ctx) error {
 		return fiber.NewError(fiber.StatusBadRequest, "invalid body")
 	}
 	in.ChannelID = strings.TrimSpace(in.ChannelID)
+	in.ChannelSecret = strings.TrimSpace(in.ChannelSecret)
+	in.AccessToken = strings.TrimSpace(in.AccessToken)
 	in.BasicID = strings.TrimSpace(in.BasicID)
 	if in.ChannelID == "" || in.ChannelSecret == "" || in.AccessToken == "" || in.BasicID == "" {
 		return fiber.NewError(fiber.StatusBadRequest, "channel_id, channel_secret, access_token and basic_id are required")
@@ -126,6 +135,10 @@ func (s *Server) attachChannel(c *fiber.Ctx) error {
 		return fiber.NewError(fiber.StatusConflict, "client is not waiting for a LINE OA")
 	}
 
+	// Replace an OA that was attached earlier but not delivered yet.
+	if _, err := tx.Exec(ctx, `DELETE FROM line_channels WHERE client_id = $1 AND kind = 'client'`, id); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx,
 		`INSERT INTO line_channels (kind, client_id, channel_id, channel_secret_enc, access_token_enc, basic_id)
 		 VALUES ('client', $1, $2, $3, $4, $5)`,
@@ -136,9 +149,6 @@ func (s *Server) attachChannel(c *fiber.Ctx) error {
 		}
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE clients SET status = 'ready', updated_at = now() WHERE id = $1`, id); err != nil {
-		return err
-	}
 	if _, err := tx.Exec(ctx,
 		`INSERT INTO audit_log (client_id, actor, action, target) VALUES ($1, 'platform_admin', 'oa_attached', $2)`,
 		id, in.ChannelID); err != nil {
@@ -147,8 +157,51 @@ func (s *Server) attachChannel(c *fiber.Ctx) error {
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
-	go s.notifyOwner(id, fmt.Sprintf(msgReady, in.BasicID))
-	return c.JSON(fiber.Map{"status": "ready"})
+
+	released, err := s.releaseIfReady(ctx, id)
+	if err != nil {
+		return err
+	}
+	if released {
+		return c.JSON(fiber.Map{"status": "ready", "held": false})
+	}
+	// Bound, but the payment is not confirmed yet: nothing is sent to the customer.
+	return c.JSON(fiber.Map{"status": "creating_oa", "held": true})
+}
+
+// releaseIfReady delivers the OA: it moves a client to "ready" and sends the add-friend link
+// only when ALL of these hold, checked and applied in one statement so a retry or a race can
+// not deliver twice:
+//   - the client is "creating_oa" and has its own LINE OA attached
+//   - a payment is confirmed (paid) and none is still pending or being verified
+//
+// It runs after attaching an OA and after a payment is confirmed, whichever happens last.
+func (s *Server) releaseIfReady(ctx context.Context, clientID string) (bool, error) {
+	var basicID *string
+	err := s.db.QueryRow(ctx,
+		`UPDATE clients c SET status = 'ready', updated_at = now()
+		  WHERE c.id = $1 AND c.status = 'creating_oa'
+		    AND EXISTS (SELECT 1 FROM line_channels lc WHERE lc.client_id = c.id AND lc.kind = 'client')
+		    AND EXISTS (SELECT 1 FROM payments p WHERE p.client_id = c.id AND p.status = 'paid')
+		    AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.client_id = c.id AND p.status IN ('pending', 'verifying'))
+		RETURNING (SELECT lc.basic_id FROM line_channels lc WHERE lc.client_id = c.id AND lc.kind = 'client' LIMIT 1)`,
+		clientID).Scan(&basicID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if _, err := s.db.Exec(ctx,
+		`INSERT INTO audit_log (client_id, actor, action) VALUES ($1, 'system', 'oa_delivered')`, clientID); err != nil {
+		log.Printf("audit log: %v", err)
+	}
+	basic := ""
+	if basicID != nil {
+		basic = *basicID
+	}
+	go s.notifyOwner(clientID, fmt.Sprintf(msgReady, basic))
+	return true, nil
 }
 
 type supportRow struct {
@@ -314,4 +367,70 @@ func (s *Server) replySupport(c *fiber.Ctx) error {
 		return err
 	}
 	return c.JSON(fiber.Map{"status": "sent"})
+}
+
+type paymentRow struct {
+	ClientID     string     `json:"client_id"`
+	Client       string     `json:"client"`
+	RequestCode  *string    `json:"request_code"`
+	AmountSatang int64      `json:"amount_satang"`
+	Status       string     `json:"status"`
+	CreatedAt    time.Time  `json:"created_at"`
+	PaidAt       *time.Time `json:"paid_at"`
+	SlipID       *string    `json:"slip_id"`
+	OwnerLinked  bool       `json:"owner_linked"` // false = the customer never linked a LINE account, so no LINE message can reach them
+}
+
+// listPayments: every payment, newest first, so a person can match incoming transfers.
+func (s *Server) listPayments(c *fiber.Ctx) error {
+	rows, err := s.db.Query(c.Context(),
+		`SELECT c.id::text, c.name, c.request_code, p.amount_satang, p.status, p.created_at, p.paid_at,
+		        (SELECT ps.id::text FROM payment_slips ps WHERE ps.client_id = c.id AND ps.status = 'submitted'
+		          ORDER BY ps.created_at DESC LIMIT 1),
+		        COALESCE(c.owner_line_user_id, '') <> ''
+		   FROM payments p JOIN clients c ON c.id = p.client_id
+		  ORDER BY p.created_at DESC LIMIT 200`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	out := []paymentRow{}
+	for rows.Next() {
+		var r paymentRow
+		if err := rows.Scan(&r.ClientID, &r.Client, &r.RequestCode, &r.AmountSatang, &r.Status, &r.CreatedAt, &r.PaidAt, &r.SlipID, &r.OwnerLinked); err != nil {
+			return err
+		}
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	return c.JSON(out)
+}
+
+// confirmPayment: a person checked the bank account and confirms the transfer arrived.
+// Safe to repeat: markPaid does nothing the second time.
+func (s *Server) confirmPayment(c *fiber.Ctx) error {
+	id := c.Params("clientId")
+	if _, err := uuid.Parse(id); err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, "invalid id")
+	}
+	var open bool
+	err := s.db.QueryRow(c.Context(),
+		`SELECT EXISTS (SELECT 1 FROM payments WHERE client_id = $1 AND status IN ('pending', 'verifying'))`, id).Scan(&open)
+	if err != nil {
+		return err
+	}
+	if !open {
+		return fiber.NewError(fiber.StatusConflict, "no payment is waiting to be confirmed")
+	}
+	if err := s.markPaid(c.Context(), id); err != nil {
+		return err
+	}
+	s.clearSlips(c.Context(), id)
+	if _, err := s.db.Exec(c.Context(),
+		`INSERT INTO audit_log (client_id, actor, action, target) VALUES ($1, 'platform_admin', 'payment_confirmed_manual', 'promptpay')`, id); err != nil {
+		log.Printf("audit log: %v", err)
+	}
+	return c.JSON(fiber.Map{"status": "paid"})
 }

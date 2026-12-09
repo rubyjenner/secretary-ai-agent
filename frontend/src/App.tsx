@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { bellEnabled, ring, setBellEnabled } from "./bell";
 import { api } from "./api";
 import { Icon } from "./icons";
 import { Store } from "./pages/store";
 import { RequireAdmin } from "./pages/login";
-import { Requests, Clients, Payments, Support } from "./pages/platform";
-import { Overview, QA, Unanswered, Members, Menus } from "./pages/client";
+import { Requests, Clients, Payments, PaymentSettings, Support, CentralDocs } from "./pages/platform";
+import { RequireClient, Overview, QAPage, UnansweredPage, MembersPage, DocumentsPage, Menus, CampaignsPage, TrainingPage, ApplicationsPage, AppointmentsPage } from "./pages/client";
 
 type Group = "store" | "platform" | "client";
 
@@ -29,18 +30,25 @@ const groups: { key: Group; title: string; caption: string; icon: string; items:
       { key: "support", label: "ข้อความถึงทีมงาน", icon: "chat" },
       { key: "clients", label: "ลูกค้า", icon: "users" },
       { key: "payments", label: "การชำระเงิน", icon: "wallet" },
+      { key: "paysettings", label: "ตั้งค่าบัญชีรับเงิน", icon: "grid" },
+      { key: "centraldocs", label: "คลังเอกสารกลาง", icon: "folder" },
     ],
   },
   {
     key: "client",
     title: "ลูกค้า",
-    caption: "ตัวอย่างหน้าของลูกค้า (ข้อมูลจำลอง)",
+    caption: "สำหรับเจ้าของทีม (เข้าด้วยลิงก์จาก LINE)",
     icon: "users",
     items: [
       { key: "overview", label: "ภาพรวม", icon: "home" },
       { key: "qa", label: "คลัง Q&A", icon: "help" },
       { key: "unanswered", label: "คำถามที่ตอบไม่ได้", icon: "alert" },
       { key: "members", label: "สมาชิกและทีม", icon: "users" },
+      { key: "documents", label: "คลังเอกสาร", icon: "folder" },
+      { key: "campaigns", label: "Sales Campaign", icon: "campaign" },
+      { key: "training", label: "Training", icon: "training" },
+      { key: "applications", label: "ใบสมัคร", icon: "application" },
+      { key: "appointments", label: "นัดหมาย", icon: "check" },
       { key: "menus", label: "เมนูงานเลขา a–f", icon: "grid" },
     ],
   },
@@ -51,11 +59,18 @@ const pages: Record<string, () => JSX.Element> = {
   requests: Requests,
   clients: Clients,
   payments: Payments,
+  paysettings: PaymentSettings,
   support: Support,
+  centraldocs: CentralDocs,
   overview: Overview,
-  qa: QA,
-  unanswered: Unanswered,
-  members: Members,
+  qa: QAPage,
+  unanswered: UnansweredPage,
+  members: MembersPage,
+  documents: DocumentsPage,
+  campaigns: CampaignsPage,
+  training: TrainingPage,
+  applications: ApplicationsPage,
+  appointments: AppointmentsPage,
   menus: Menus,
 };
 
@@ -67,8 +82,10 @@ function useBadges() {
     const load = async () => {
       const next: Record<string, number> = {};
       try {
-        const r = await api<{ status: string }[]>("/api/platform/requests");
+        const r = await api<{ status: string; payment_status?: string | null }[]>("/api/platform/requests");
         next.requests = r.filter((x) => x.status === "creating_oa").length;
+        // slips waiting for the team to check (also counts a slip sent again after a rejection)
+        next.verifying = r.filter((x) => (x as { payment_status?: string | null }).payment_status === "verifying").length;
         const s = await api<{ status: string; last_sender: string | null }[]>("/api/platform/support");
         next.support = s.filter((x) => x.status === "open" && x.last_sender !== "team").length;
       } catch {
@@ -77,7 +94,7 @@ function useBadges() {
       if (!stop) setBadges(next);
     };
     load();
-    const t = setInterval(load, 20000);
+    const t = setInterval(load, 10000);
     return () => {
       stop = true;
       clearInterval(t);
@@ -86,13 +103,37 @@ function useBadges() {
   return badges;
 }
 
+// Rings when something new needs the team: a slip to check, a request waiting for its OA,
+// or a message to the team. Stays quiet on the first load and when nothing grew.
+function useBell(badges: Record<string, number>, active: boolean) {
+  const last = useRef<Record<string, number> | null>(null);
+  useEffect(() => {
+    if (!active) {
+      last.current = null;
+      return;
+    }
+    const prev = last.current;
+    last.current = badges;
+    if (!prev || !bellEnabled()) return;
+    const grew = ["verifying", "requests", "support"].some((k) => (badges[k] ?? 0) > (prev[k] ?? 0));
+    if (grew) ring();
+  }, [badges, active]);
+}
+
 export default function App() {
-  const [page, setPage] = useState("store");
+  // A login link from the bot opens the client area straight away.
+  const [page, setPage] = useState(() => (window.location.hash.startsWith("#login=") ? "overview" : "store"));
   const badges = useBadges();
+  const [bell, setBell] = useState(bellEnabled);
 
   const group = groups.find((g) => g.items.some((i) => i.key === page)) ?? groups[0];
   const item = group.items.find((i) => i.key === page)!;
   const Page = pages[page];
+  useBell(badges, group.key === "platform");
+  const todo = (badges.verifying ?? 0) + (badges.requests ?? 0) + (badges.support ?? 0);
+  useEffect(() => {
+    document.title = group.key === "platform" && todo > 0 ? `(${todo}) Secretary AI Agent` : "Secretary AI Agent";
+  }, [todo, group.key]);
 
   return (
     <div className="shell">
@@ -129,13 +170,30 @@ export default function App() {
           <span className="crumb">
             {group.title} <i>›</i> <strong>{item.label}</strong>
           </span>
-          <span className={`pill ${group.key}`}>{group.key === "store" ? "มุมมองลูกค้า" : group.key === "platform" ? "มุมมองทีมงาน" : "ตัวอย่าง"}</span>
+          {group.key === "platform" && (
+            <button
+              type="button"
+              onClick={() => {
+                const next = !bell;
+                setBell(next);
+                setBellEnabled(next);
+              }}
+              title="เสียงกระดิ่งเมื่อมีสลิปใหม่ คำขอใหม่ หรือข้อความถึงทีมงาน"
+            >
+              เสียงแจ้งเตือน: {bell ? "เปิด" : "ปิด"}
+            </button>
+          )}
+          <span className={`pill ${group.key}`}>{group.key === "store" ? "มุมมองลูกค้า" : group.key === "platform" ? "มุมมองทีมงาน" : "มุมมองเจ้าของทีม"}</span>
         </header>
         <main className="main">
           {group.key === "platform" ? (
             <RequireAdmin>
               <Page />
             </RequireAdmin>
+          ) : group.key === "client" ? (
+            <RequireClient>
+              <Page />
+            </RequireClient>
           ) : (
             <Page />
           )}

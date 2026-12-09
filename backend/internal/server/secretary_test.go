@@ -36,7 +36,7 @@ func TestClipKeepsShortAndTrimsLong(t *testing.T) {
 	}
 }
 
-// Integration test against a real Postgres with migrations 001-004 applied.
+// Integration test against a real Postgres with migrations 001-009 applied.
 // Skipped unless TEST_DATABASE_URL is set, e.g.
 //
 //	TEST_DATABASE_URL=postgres://secretary:secretary@localhost:5432/secretary go test ./internal/server -run Secretary
@@ -66,6 +66,11 @@ func TestSecretaryAgainstDatabase(t *testing.T) {
 	must(pool.QueryRow(ctx, `INSERT INTO teams (client_id, name) VALUES ($1,'Y') RETURNING id::text`, clientA).Scan(&teamY))
 	t.Cleanup(func() {
 		for _, q := range []string{
+			`DELETE FROM appointment_rsvps WHERE client_id IN ($1,$2)`,
+			`DELETE FROM appointment_events WHERE client_id IN ($1,$2)`,
+			`DELETE FROM applications WHERE client_id IN ($1,$2)`,
+			`DELETE FROM sales_campaigns WHERE client_id IN ($1,$2)`,
+			`DELETE FROM training_items WHERE client_id IN ($1,$2)`,
 			`DELETE FROM invites WHERE client_id IN ($1,$2)`,
 			`DELETE FROM qa_unanswered WHERE client_id IN ($1,$2)`,
 			`DELETE FROM qa_items WHERE client_id IN ($1,$2)`,
@@ -106,9 +111,21 @@ func TestSecretaryAgainstDatabase(t *testing.T) {
 	expect(reply(clientA, "U_OWNER_A", "ลางานต้องแจ้งล่วงหน้ากี่วันคะ"), "A: แจ้ง 3 วัน", "owner gets the answer")
 	expect(reply(clientA, "U_STRANGER", "ลางานต้องแจ้งล่วงหน้ากี่วัน"), "ยังไม่ได้เป็นสมาชิก", "stranger is refused")
 
-	// Menus.
-	expect(reply(clientA, "U_OWNER_A", "Training"), "ยังอยู่ระหว่างพัฒนา", "menu not built yet")
+	// Menus and application tracking.
+	_, err = pool.Exec(ctx, `INSERT INTO sales_campaigns(client_id,title,description) VALUES($1,'T-CAMPAIGN','campaign test')`, clientA)
+	must(err)
+	_, err = pool.Exec(ctx, `INSERT INTO training_items(client_id,title,description) VALUES($1,'T-TRAINING','training test')`, clientA)
+	must(err)
+	expect(reply(clientA, "U_OWNER_A", "Sales Campaign"), "T-CAMPAIGN", "campaign menu")
+	expect(reply(clientA, "U_OWNER_A", "Training"), "T-TRAINING", "training menu")
 	expect(reply(clientA, "U_OWNER_A", "q&a"), "พิมพ์คำถาม", "Q&A menu")
+	expect(reply(clientA, "U_OWNER_A", "สมัครเข้าโครงการ FA Prime"), "รับคำขอ", "application submitted")
+	expect(reply(clientA, "U_OWNER_A", "Application"), "รับเรื่อง", "application tracking")
+	_, err = pool.Exec(ctx, `INSERT INTO appointment_events(client_id,event_code,kind,title,starts_at,ends_at,capacity) VALUES($1,'TSTAPPT1','leader_slot','T-APPOINTMENT',now()+interval '1 hour',now()+interval '2 hours',1)`, clientA)
+	must(err)
+	expect(reply(clientA, "U_OWNER_A", "Appointment"), "TSTAPPT1", "appointment menu")
+	expect(reply(clientA, "U_OWNER_A", "จอง TSTAPPT1"), "ลงทะเบียน", "appointment booking")
+	expect(reply(clientA, "U_OWNER_A", "Appointment"), "ลงทะเบียนแล้ว", "appointment tracking")
 
 	// Only the owner creates invites.
 	invite := reply(clientA, "U_OWNER_A", "เชิญสมาชิก")

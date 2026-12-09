@@ -12,6 +12,7 @@ type Row = {
   status: string;
   basic_id: string | null;
   created_at: string;
+  payment_status: string | null;
 };
 
 function useRows(path: string) {
@@ -38,15 +39,22 @@ export function Requests() {
   const [token, setToken] = useState("");
   const [basicId, setBasicId] = useState("");
   const [formError, setFormError] = useState("");
+  const [notice, setNotice] = useState("");
 
   const attach = async () => {
     if (!target) return;
     setFormError("");
+    setNotice("");
     try {
-      await api(`/api/platform/clients/${target.id}/channel`, {
+      const res = await api<{ status: string; held: boolean }>(`/api/platform/clients/${target.id}/channel`, {
         method: "POST",
         body: JSON.stringify({ channel_id: channelId, channel_secret: secret, access_token: token, basic_id: basicId }),
       });
+      setNotice(
+        res.held
+          ? `ผูก OA ให้ ${target.name} แล้ว แต่ยังไม่ส่งมอบ ระบบจะส่งลิงก์ให้ลูกค้าเองเมื่อกด "ยืนยันรับเงิน" ที่การชำระเงิน`
+          : `ผูก OA ให้ ${target.name} แล้ว และส่งลิงก์พร้อมใช้งานให้ลูกค้าแล้ว`,
+      );
       setTarget(null);
       setChannelId("");
       setSecret("");
@@ -63,12 +71,13 @@ export function Requests() {
       <h1>คำขอใช้บริการ</h1>
       <p className="lead">คำขอจากหน้าร้านเรียงตามขั้นตอน ชำระเงินแล้วไปต่อเองโดยไม่ต้องอนุมัติ คนเข้ามาจัดการเฉพาะเคสพิเศษและตอนผูก LINE OA</p>
       {error && <p className="todo">{error}</p>}
+      {notice && <div className="action ok"><Icon name="check" /><span>{notice}</span></div>}
 
       {rows.some((r) => r.status === "creating_oa") ? (
         <div className="action">
           <Icon name="alert" />
           <span>
-            มี <strong>{rows.filter((r) => r.status === "creating_oa").length}</strong> รายที่ชำระเงินแล้วและรอสร้าง LINE OA
+            มี <strong>{rows.filter((r) => r.status === "creating_oa").length}</strong> รายที่ส่งสลิปหรือชำระเงินแล้วและรอสร้าง LINE OA
             กดปุ่ม "ผูก LINE OA" ที่แถวสีเน้นด้านล่าง
           </span>
         </div>
@@ -97,8 +106,20 @@ export function Requests() {
               <td>{r.owner ?? "-"}</td>
               <td>{r.package ?? "-"}</td>
               <td>{r.members ?? "-"}</td>
-              <td><span className={`chip ${r.status}`}>{statusLabel(r.status)}</span></td>
-              <td>{r.status === "creating_oa" && <button className="primary small" onClick={() => setTarget(r)}>ผูก LINE OA</button>}</td>
+              <td>
+                <span className={`chip ${r.status}`}>{statusLabel(r.status)}</span>
+                {(r.status === "creating_oa" || r.status === "ready") && r.payment_status && r.payment_status !== "paid" && (
+                  <div className="hint">{r.payment_status === "verifying" ? "ยังไม่ยืนยันยอด (รอตรวจสลิป)" : "สลิปไม่ผ่าน รอลูกค้าส่งใหม่"}</div>
+                )}
+                {r.status === "creating_oa" && r.basic_id && (
+                  <div className="hint">ผูก OA แล้ว ({r.basic_id}) รอยืนยันยอดก่อนส่งมอบให้ลูกค้า</div>
+                )}
+              </td>
+              <td>
+                {r.status === "creating_oa" && (
+                  <button className="primary small" onClick={() => setTarget(r)}>{r.basic_id ? "แก้ LINE OA" : "ผูก LINE OA"}</button>
+                )}
+              </td>
             </tr>
           ))}
         </tbody>
@@ -107,14 +128,14 @@ export function Requests() {
       {target && (
         <div className="form">
           <strong>ผูก LINE OA ให้ {target.name}</strong>
-          <p className="hint">สร้าง OA ใต้ LINE Provider เดียวกับหน้าร้าน แล้วนำค่าจาก LINE มากรอก</p>
+          <p className="hint">สร้าง OA ใต้ LINE Provider เดียวกับหน้าร้าน แล้วนำค่าจาก LINE มากรอก ผูกไว้ล่วงหน้าได้ แต่ลูกค้าจะได้ลิงก์ OA ก็ต่อเมื่อยืนยันยอดเงินแล้วเท่านั้น{target.basic_id ? " (กรอกใหม่จะแทนที่ OA เดิม)" : ""}</p>
           <label>Channel ID<input value={channelId} onChange={(e) => setChannelId(e.target.value)} /></label>
           <label>Channel secret<input value={secret} onChange={(e) => setSecret(e.target.value)} /></label>
           <label>Channel access token<input value={token} onChange={(e) => setToken(e.target.value)} /></label>
           <label>LINE ID (เช่น @abc123)<input value={basicId} onChange={(e) => setBasicId(e.target.value)} /></label>
           {formError && <p className="error">{formError}</p>}
           <div className="inline">
-            <button className="primary" onClick={attach}>บันทึกและเปลี่ยนเป็นพร้อมใช้งาน</button>
+            <button className="primary" onClick={attach}>บันทึก (ส่งมอบให้ลูกค้าเมื่อยืนยันยอดแล้ว)</button>
             <button onClick={() => setTarget(null)}>ยกเลิก</button>
           </div>
         </div>
@@ -142,12 +163,134 @@ export function Clients() {
   );
 }
 
+type PaymentRow = {
+  client_id: string;
+  client: string;
+  request_code: string | null;
+  amount_satang: number;
+  status: string;
+  created_at: string;
+  paid_at: string | null;
+  slip_id: string | null;
+  owner_linked: boolean;
+};
+
+const payLabel: Record<string, string> = { pending: "รอชำระ", verifying: "รอตรวจสลิป", paid: "ชำระแล้ว", failed: "ไม่สำเร็จ", refunded: "คืนเงินแล้ว" };
+
 export function Payments() {
+  const [rows, setRows] = useState<PaymentRow[]>([]);
+  const [error, setError] = useState("");
+  const load = () =>
+    api<PaymentRow[]>("/api/platform/payments")
+      .then((r) => {
+        setRows(r);
+        setError("");
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : "โหลดข้อมูลไม่สำเร็จ"));
+  useEffect(() => {
+    load();
+  }, []);
+
+  const confirm = async (r: PaymentRow) => {
+    if (!window.confirm(`ยืนยันว่าได้รับเงิน ${baht(r.amount_satang)} จาก ${r.client} แล้ว?\nตรวจยอดในบัญชีก่อนกดยืนยัน`)) return;
+    try {
+      await api(`/api/platform/payments/${r.client_id}/confirm`, { method: "POST" });
+      setError("");
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "ยืนยันไม่สำเร็จ");
+    }
+  };
+
+  const rejectSlip = async (r: PaymentRow) => {
+    if (!r.slip_id || !window.confirm(`สลิปของ ${r.client} ไม่ตรง? ระบบจะลบรูปและแจ้งลูกค้าให้ส่งใหม่`)) return;
+    try {
+      const res = await api<{ notified: boolean }>(`/api/platform/slips/${r.slip_id}/reject`, { method: "POST" });
+      setError(res.notified ? "" : `ปฏิเสธสลิปแล้ว แต่ ${r.client} ยังไม่ได้ผูก LINE ระบบจึงแจ้งไม่ได้ ต้องบอกลูกค้าเอง`);
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ");
+    }
+  };
+
+  const waiting = rows.filter((r) => r.status === "pending" || r.status === "verifying").length;
   return (
     <>
       <h1>การชำระเงิน</h1>
-      <p className="lead">ยอดที่ลูกค้าชำระ ยืนยันอัตโนมัติจากผู้ให้บริการชำระเงิน ({baht(0)} = ยังไม่มีข้อมูล)</p>
-      <p className="todo">ยังไม่ทำ: รอเลือกช่องทางชำระเงิน (PromptPay / payment gateway) ตอนนี้ใช้ปุ่มจำลองในหน้าร้านแทน</p>
+      <p className="lead">ลูกค้าสแกน QR โอนเงินและแนบสลิป แล้วไปขั้นสร้าง LINE OA ได้ทันทีโดยไม่ต้องรอ ทีมงานตรวจสลิปกับยอดในแอปธนาคารทีหลัง กด "ยืนยันรับเงิน" (ถ้าไม่ตรงกด "สลิปไม่ตรง" ลูกค้าจะต้องส่งสลิปใหม่)</p>
+      {waiting > 0 && <div className="action"><span>มี <strong>{waiting}</strong> รายการที่ยังไม่ยืนยันยอด ตรวจสลิปและยอดในแอปธนาคาร</span></div>}
+      {error && <p className="error">{error}</p>}
+      <table>
+        <thead><tr><th>ลูกค้า</th><th>รหัสคำขอ</th><th>ยอด</th><th>สถานะ</th><th>สร้างเมื่อ</th><th></th></tr></thead>
+        <tbody>
+          {rows.length === 0 && <tr><td colSpan={6} className="empty">ยังไม่มีรายการชำระเงิน</td></tr>}
+          {rows.map((r) => (
+            <tr key={`${r.client_id}-${r.created_at}`}>
+              <td>
+                {r.client}
+                {!r.owner_linked && (r.status === "pending" || r.status === "verifying") && (
+                  <div className="hint">ยังไม่ผูก LINE ระบบแจ้งลูกค้าทาง LINE ไม่ได้ (ให้ส่งรหัสคำขอ {r.request_code} ในแชท OA หน้าร้าน)</div>
+                )}
+              </td>
+              <td>{r.request_code ?? "-"}</td>
+              <td>{baht(r.amount_satang)}</td>
+              <td><span className={`chip ${r.status === "paid" ? "ready" : "awaiting_payment"}`}>{payLabel[r.status] ?? r.status}</span></td>
+              <td>{new Date(r.created_at).toLocaleString("th-TH")}</td>
+              <td className="actions">
+                {r.slip_id && <a className="btn small" href={`/api/platform/slips/${r.slip_id}/image`} target="_blank" rel="noreferrer">ดูสลิป</a>}{" "}
+                {r.slip_id && <button onClick={() => rejectSlip(r)}>สลิปไม่ตรง</button>}{" "}
+                {(r.status === "pending" || r.status === "verifying") && <button className="primary small" onClick={() => confirm(r)}>ยืนยันรับเงิน</button>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="todo">ตอนนี้ทีมงานตรวจสลิปเอง ขั้นต่อไป: ให้ระบบตรวจสลิปอัตโนมัติ (รอเลือกบริการตรวจสลิป) รูปสลิปถูกลบทันทีหลังยืนยันหรือปฏิเสธ</p>
+    </>
+  );
+}
+
+export function PaymentSettings() {
+  const [promptpay, setPromptpay] = useState("");
+  const [name, setName] = useState("");
+  const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api<{ promptpay_id: string; account_name: string }>("/api/platform/settings/payment")
+      .then((r) => {
+        setPromptpay(r.promptpay_id);
+        setName(r.account_name);
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : "โหลดไม่สำเร็จ"));
+  }, []);
+  const save = async () => {
+    setMsg("");
+    setError("");
+    try {
+      await api("/api/platform/settings/payment", { method: "PUT", body: JSON.stringify({ promptpay_id: promptpay, account_name: name }) });
+      setMsg("บันทึกแล้ว QR ที่ลูกค้าเห็นจะใช้บัญชีนี้ทันที");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ");
+    }
+  };
+  return (
+    <>
+      <h1>ตั้งค่าบัญชีรับเงิน</h1>
+      <p className="lead">บัญชีที่ลูกค้าโอนเข้า ใช้สร้าง QR PromptPay ในหน้าร้าน แก้ได้เองโดยไม่ต้องแก้ไฟล์ตั้งค่า</p>
+      <div className="form">
+        <label>
+          PromptPay (เบอร์มือถือ เช่น 0812345678 หรือเลข 13 หลัก)
+          <input value={promptpay} onChange={(e) => setPromptpay(e.target.value)} />
+        </label>
+        <label>
+          ชื่อบัญชี (ไว้เทียบกับสลิป)
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />
+        </label>
+        <p className="hint">เบอร์หรือเลขนี้จะแสดงให้ลูกค้าทุกคนเห็นในแอปธนาคารตอนสแกน ควรใช้บัญชีที่ตั้งใจใช้รับเงินของบริษัท</p>
+        {error && <p className="error">{error}</p>}
+        {msg && <p className="hint">{msg}</p>}
+        <div className="inline"><button className="primary" onClick={save}>บันทึก</button></div>
+      </div>
     </>
   );
 }
@@ -293,6 +436,111 @@ export function Support() {
           </div>
         </div>
       )}
+    </>
+  );
+}
+
+// ---------- central document library (shared by all clients) ----------
+
+type CentralDoc = { id: string; title: string; url: string; category: string; updated_at: string; used_by: number };
+
+export function CentralDocs() {
+  const [rows, setRows] = useState<CentralDoc[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState("");
+  const [editing, setEditing] = useState<CentralDoc | "new" | null>(null);
+  const [title, setTitle] = useState("");
+  const [url, setUrl] = useState("");
+  const [category, setCategory] = useState("");
+  const [formError, setFormError] = useState("");
+
+  const load = () =>
+    api<CentralDoc[]>("/api/platform/documents")
+      .then((r) => {
+        setRows(r);
+        setError("");
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : "โหลดข้อมูลไม่สำเร็จ"))
+      .finally(() => setLoaded(true));
+  useEffect(() => {
+    load();
+  }, []);
+
+  const open = (d: CentralDoc | "new") => {
+    setEditing(d);
+    setFormError("");
+    setTitle(d === "new" ? "" : d.title);
+    setUrl(d === "new" ? "" : d.url);
+    setCategory(d === "new" ? "" : d.category);
+  };
+
+  const save = async () => {
+    if (!editing) return;
+    setFormError("");
+    try {
+      if (editing === "new") {
+        await api("/api/platform/documents", { method: "POST", body: JSON.stringify({ title, url, category }) });
+      } else {
+        await api(`/api/platform/documents/${editing.id}`, { method: "PUT", body: JSON.stringify({ title, url, category }) });
+      }
+      setEditing(null);
+      load();
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ");
+    }
+  };
+
+  const remove = async (d: CentralDoc) => {
+    const warn = d.used_by > 0 ? ` เอกสารนี้ถูกดึงไปใช้ใน ${d.used_by} ทีม จะหายจากคลังของทีมเหล่านั้นด้วย` : "";
+    if (!window.confirm(`ลบ "${d.title}" ออกจากคลังกลาง?${warn}`)) return;
+    try {
+      await api(`/api/platform/documents/${d.id}`, { method: "DELETE" });
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "ลบไม่สำเร็จ");
+    }
+  };
+
+  return (
+    <>
+      <h1>คลังเอกสารกลาง</h1>
+      <p className="lead">
+        เอกสารมาตรฐานของบริษัท เจ้าของทีมกด "ดึงเข้าคลังทีม" ไปใช้ได้ แก้ไขที่นี่แล้วทุกทีมที่ดึงไปเห็นฉบับใหม่ทันที
+        เจ้าของทีมลบต้นฉบับไม่ได้ ทำได้แค่เอาออกจากคลังของทีมตัวเอง
+      </p>
+      {error && <p className="todo">{error}</p>}
+      <div className="inline"><button className="primary" onClick={() => open("new")}>+ เพิ่มเอกสารกลาง</button></div>
+
+      {editing && (
+        <div className="form">
+          <strong>{editing === "new" ? "เพิ่มเอกสารกลาง" : "แก้เอกสารกลาง"}</strong>
+          <label>ชื่อเอกสาร<input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} /></label>
+          <label>ลิงก์ (ขึ้นต้นด้วย https://)<input value={url} onChange={(e) => setUrl(e.target.value)} maxLength={2000} /></label>
+          <label>หมวด (ไม่บังคับ)<input value={category} onChange={(e) => setCategory(e.target.value)} maxLength={50} /></label>
+          {formError && <p className="error">{formError}</p>}
+          <div className="inline">
+            <button className="primary" disabled={!title.trim() || !url.trim()} onClick={save}>บันทึก</button>
+            <button onClick={() => setEditing(null)}>ยกเลิก</button>
+          </div>
+        </div>
+      )}
+
+      <table>
+        <thead><tr><th>ชื่อเอกสาร</th><th>หมวด</th><th>ทีมที่ดึงไปใช้</th><th></th></tr></thead>
+        <tbody>
+          {loaded && rows.length === 0 && <tr><td colSpan={4} className="empty">ยังไม่มีเอกสารกลาง</td></tr>}
+          {rows.map((d) => (
+            <tr key={d.id}>
+              <td><a href={d.url} target="_blank" rel="noopener noreferrer">{d.title}</a></td>
+              <td>{d.category || "-"}</td>
+              <td>{d.used_by}</td>
+              <td className="actions">
+                <button onClick={() => open(d)}>แก้ไข</button> <button onClick={() => remove(d)}>ลบ</button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </>
   );
 }

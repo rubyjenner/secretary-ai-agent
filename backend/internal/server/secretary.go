@@ -27,7 +27,7 @@ import (
 // OA be recognised here.
 //
 // Rich menu buttons send these words as text: Sales Campaign, Training, Application,
-// Appointment, Documents, Q&A. Only Q&A is built; the rest wait for partner requirements.
+// Appointment, Documents, Q&A. All six menus now have their first working implementation.
 
 const (
 	inviteTTL        = 7 * 24 * time.Hour
@@ -43,29 +43,22 @@ var inviteRe = regexp.MustCompile(`^[A-HJ-NP-Z2-9]{8}$`)
 
 // Draft wording: to be reviewed with the partner.
 const (
-	msgSecWelcomeMember = "สวัสดีค่ะ เลขา AI พร้อมช่วยแล้วค่ะ พิมพ์คำถามที่ทีมมักถามได้เลย หรือกดเมนูด้านล่าง"
-	msgSecNotMember     = "คุณยังไม่ได้เป็นสมาชิกของทีมนี้ค่ะ ถ้าได้รับรหัสเชิญ (8 ตัวอักษร) จากผู้ดูแล ส่งรหัสนั้นมาในแชตนี้ได้เลย"
-	msgSecBadCode       = "รหัสเชิญไม่ถูกต้อง หมดอายุ หรือถูกใช้ไปแล้วค่ะ ขอรหัสใหม่จากผู้ดูแลนะคะ"
-	msgSecAlreadyMember = "คุณเป็นสมาชิกของทีมนี้อยู่แล้วค่ะ พิมพ์คำถามได้เลย"
-	msgSecBlocked       = "บัญชีนี้ยังใช้งานไม่ได้ค่ะ กรุณาติดต่อผู้ดูแลของทีม"
-	msgSecJoined        = "ยินดีต้อนรับเข้าทีมค่ะ ตอนนี้ใช้เลขา AI ได้แล้ว พิมพ์คำถามที่ต้องการได้เลย"
-	msgSecQAHelp        = "พิมพ์คำถามที่ต้องการได้เลยค่ะ เช่น ลางานต้องแจ้งล่วงหน้ากี่วัน"
-	msgSecOwnerOnly     = "เมนูนี้สำหรับผู้ดูแลของทีมเท่านั้นค่ะ"
-	msgSecNoAnswer      = "ขออภัยค่ะ ยังไม่มีคำตอบสำหรับเรื่องนี้ ส่งเรื่องให้ผู้ดูแลช่วยเพิ่มแล้วนะคะ"
-	msgSecTooManyCodes  = "มีรหัสเชิญที่ยังไม่ถูกใช้ครบ %d รหัสแล้วค่ะ รอให้ใช้หรือหมดอายุก่อนค่อยสร้างใหม่"
-	msgSecError         = "ขออภัยค่ะ ระบบขัดข้องชั่วคราว ลองใหม่อีกครั้งนะคะ"
-	msgSecComingSoon    = "เมนู %s ยังอยู่ระหว่างพัฒนาค่ะ"
+	msgSecWelcomeMember   = "สวัสดีค่ะ เลขา AI พร้อมช่วยแล้วค่ะ พิมพ์คำถามที่ทีมมักถามได้เลย หรือพิมพ์ เมนู เพื่อดูสิ่งที่ใช้ได้ทั้งหมด"
+	msgSecNotMember       = "คุณยังไม่ได้เป็นสมาชิกของทีมนี้ค่ะ ถ้าได้รับรหัสเชิญ (8 ตัวอักษร) จากผู้ดูแล ส่งรหัสนั้นมาในแชตนี้ได้เลย"
+	msgSecBadCode         = "รหัสเชิญไม่ถูกต้อง หมดอายุ หรือถูกใช้ไปแล้วค่ะ ขอรหัสใหม่จากผู้ดูแลนะคะ"
+	msgSecAlreadyMember   = "คุณเป็นสมาชิกของทีมนี้อยู่แล้วค่ะ พิมพ์คำถามได้เลย"
+	msgSecBlocked         = "บัญชีนี้ยังใช้งานไม่ได้ค่ะ กรุณาติดต่อผู้ดูแลของทีม"
+	msgSecJoined          = "ยินดีต้อนรับเข้าทีมค่ะ ตอนนี้ใช้เลขา AI ได้แล้ว พิมพ์ \"เมนู\" เพื่อดูว่าถามหรือขออะไรได้บ้าง หรือพิมพ์คำถามได้เลยค่ะ"
+	msgSecQAHelp          = "พิมพ์คำถามที่ต้องการได้เลยค่ะ เช่น ลางานต้องแจ้งล่วงหน้ากี่วัน"
+	msgSecOwnerOnly       = "เมนูนี้สำหรับผู้ดูแลของทีมเท่านั้นค่ะ"
+	msgSecNoAnswer        = "ขออภัยค่ะ ยังไม่มีคำตอบสำหรับเรื่องนี้ ส่งเรื่องให้ผู้ดูแลช่วยเพิ่มแล้วนะคะ (พิมพ์ เมนู เพื่อดูสิ่งที่ใช้ได้)"
+	msgSecTooManyCodes    = "มีรหัสเชิญที่ยังไม่ถูกใช้ครบ %d รหัสแล้วค่ะ รอให้ใช้หรือหมดอายุก่อนค่อยสร้างใหม่"
+	msgSecMenu            = "เมนูเลขา AI ค่ะ พิมพ์คำเหล่านี้ได้เลย\n• Sales Campaign : ดูแคมเปญที่เปิดอยู่\n• Training : ดูหลักสูตรอบรม\n• Documents : ดูเอกสารของทีม\n• Application : สมัครสอบ/โครงการ และดูสถานะใบสมัคร\n• Appointment : ดูนัดหมายและจองนัด\n• Q&A : ถามคำถามที่ทีมมักถาม\n\nหรือพิมพ์คำถามของคุณได้เลย"
+	msgSecError           = "ขออภัยค่ะ ระบบขัดข้องชั่วคราว ลองใหม่อีกครั้งนะคะ"
+	msgSecCampaignEmpty   = "ยังไม่มี Sales Campaign ที่เปิดอยู่ค่ะ"
+	msgSecTrainingEmpty   = "ยังไม่มีข้อมูล Training ที่เปิดอยู่ค่ะ"
+	msgSecApplicationHelp = "เมนูใบสมัครค่ะ เลือกพิมพ์ประเภทที่ต้องการสมัครได้เลย\n• สมัครสอบตัวแทน\n• สมัครเข้าโครงการ FA Prime\n• สมัครเข้าโครงการ FA Standard\n• สมัครเรียน IC license\n• สมัครสอบ IC license\n\nเมื่อส่งแล้ว หัวหน้าทีมจะติดตามและอัปเดตสถานะให้ค่ะ"
 )
-
-// Rich menu words (lower-cased) -> label. Matched exactly, so a question that merely
-// mentions "training" still goes to Q&A.
-var secretaryMenus = map[string]string{
-	"sales campaign": "Sales Campaign",
-	"training":       "Training",
-	"application":    "Application",
-	"appointment":    "Appointment",
-	"documents":      "Documents",
-}
 
 type secRole int
 
@@ -166,15 +159,36 @@ func (s *Server) secretaryReply(ctx context.Context, clientID, userID, text stri
 
 	lower := strings.ToLower(text)
 	switch {
+	case lower == "เมนู" || lower == "menu" || lower == "help" || lower == "ช่วยเหลือ":
+		return []string{msgSecMenu}
 	case lower == "q&a" || lower == "q & a":
 		return []string{msgSecQAHelp}
-	case secretaryMenus[lower] != "":
-		return []string{fmt.Sprintf(msgSecComingSoon, secretaryMenus[lower])}
+	case lower == "documents":
+		return s.documentsReply(ctx, clientID)
+	case lower == "sales campaign":
+		return s.campaignsReply(ctx, clientID)
+	case lower == "training":
+		return s.trainingReply(ctx, clientID)
+	case lower == "application":
+		return s.applicationsReply(ctx, clientID, userID)
+	case lower == "appointment":
+		return s.appointmentsReply(ctx, clientID, userID)
+	case text == "เข้าเว็บ":
+		if u.role != roleOwner {
+			return []string{msgSecOwnerOnly}
+		}
+		return s.createLoginLink(ctx, clientID, userID)
 	case text == "เชิญสมาชิก":
 		if u.role != roleOwner {
 			return []string{msgSecOwnerOnly}
 		}
 		return s.createInvite(ctx, clientID)
+	}
+	if appointmentReply := s.appointmentAction(ctx, clientID, userID, text); appointmentReply != nil {
+		return appointmentReply
+	}
+	if appType := applicationTypeFromText(text); appType != "" {
+		return s.submitApplication(ctx, clientID, userID, u, appType)
 	}
 	return s.answerQuestion(ctx, clientID, u, text)
 }

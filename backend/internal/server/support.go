@@ -99,6 +99,7 @@ func (s *Server) saveSupport(ctx context.Context, userID, text string) []string 
 		`INSERT INTO support_events (support_id, sender, text) VALUES ($1, 'user', $2)`, id, text); err != nil {
 		log.Printf("save support event: %v", err)
 	}
+	go s.notifyTeam("มีข้อความใหม่ถึงทีมงาน รอตอบ\nดูที่ " + s.cfg.PublicWebURL + " ส่วนกลาง > ข้อความถึงทีมงาน")
 	return []string{msgContactSaved}
 }
 

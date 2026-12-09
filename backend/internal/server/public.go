@@ -1,14 +1,20 @@
 package server
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
+	"log"
 	"math/big"
 	"strings"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	qrcode "github.com/skip2/go-qrcode"
+
+	"secretary-ai-agent/backend/internal/promptpay"
 )
 
 // Public (no login) endpoints for the storefront: browse packages, request the
@@ -89,54 +95,68 @@ func (s *Server) createRequest(c *fiber.Ctx) error {
 		in.ExpectedMembers = 1
 	}
 
-	ctx := c.Context()
-	tx, err := s.db.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-
-	var price int64
-	err = tx.QueryRow(ctx, `SELECT price_satang FROM packages WHERE id = $1 AND active`, in.PackageID).Scan(&price)
-	if errors.Is(err, pgx.ErrNoRows) {
+	id, code, price, err := s.insertRequest(c.Context(), in, "")
+	if errors.Is(err, errPackageUnavailable) {
 		return fiber.NewError(fiber.StatusBadRequest, "package not available")
 	}
 	if err != nil {
 		return err
 	}
-
-	code, err := newRequestCode()
-	if err != nil {
-		return err
-	}
-	var id string
-	err = tx.QueryRow(ctx,
-		`INSERT INTO clients (name, package_id, status, owner_name, owner_email, expected_members,
-		                      consent_at, consent_version, request_code)
-		 VALUES ($1, $2, 'awaiting_payment', $3, $4, $5, now(), 'v0-draft', $6)
-		 RETURNING id::text`,
-		in.Name, in.PackageID, in.OwnerName, in.OwnerEmail, in.ExpectedMembers, code).Scan(&id)
-	if err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx,
-		`INSERT INTO payments (client_id, amount_satang, status) VALUES ($1, $2, 'pending')`, id, price); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx,
-		`INSERT INTO audit_log (client_id, actor, action) VALUES ($1, 'requester', 'request_created')`, id); err != nil {
-		return err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return err
-	}
-
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{
 		"id":            id,
 		"request_code":  code,
 		"status":        "awaiting_payment",
 		"amount_satang": price,
 	})
+}
+
+var errPackageUnavailable = errors.New("package not available")
+
+// insertRequest creates the client, its pending payment and the audit entry, then alerts the team.
+// Shared by the web form and the sign-up chat. lineUserID is set when the customer is already
+// talking to us on LINE (chat sign-up), so there is no separate step to link the account.
+func (s *Server) insertRequest(ctx context.Context, in requestInput, lineUserID string) (id, code string, price int64, err error) {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return "", "", 0, err
+	}
+	defer tx.Rollback(ctx)
+
+	err = tx.QueryRow(ctx, `SELECT price_satang FROM packages WHERE id = $1 AND active`, in.PackageID).Scan(&price)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", 0, errPackageUnavailable
+	}
+	if err != nil {
+		return "", "", 0, err
+	}
+
+	code, err = newRequestCode()
+	if err != nil {
+		return "", "", 0, err
+	}
+	err = tx.QueryRow(ctx,
+		`INSERT INTO clients (name, package_id, status, owner_name, owner_email, expected_members,
+		                      consent_at, consent_version, request_code, owner_line_user_id)
+		 VALUES ($1, $2, 'awaiting_payment', $3, $4, $5, now(), 'v0-draft', $6, NULLIF($7, ''))
+		 RETURNING id::text`,
+		in.Name, in.PackageID, in.OwnerName, in.OwnerEmail, in.ExpectedMembers, code, lineUserID).Scan(&id)
+	if err != nil {
+		return "", "", 0, err
+	}
+	if _, err = tx.Exec(ctx,
+		`INSERT INTO payments (client_id, amount_satang, status) VALUES ($1, $2, 'pending')`, id, price); err != nil {
+		return "", "", 0, err
+	}
+	if _, err = tx.Exec(ctx,
+		`INSERT INTO audit_log (client_id, actor, action) VALUES ($1, 'requester', 'request_created')`, id); err != nil {
+		return "", "", 0, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return "", "", 0, err
+	}
+
+	go s.notifyTeam(fmt.Sprintf("มีคำขอใช้บริการใหม่: %s (รหัส %s) ยอด %.0f บาท รอชำระเงิน\nดูที่ %s ส่วนกลาง > คำขอใช้บริการ", in.Name, code, float64(price)/100, s.cfg.PublicWebURL))
+	return id, code, price, nil
 }
 
 // requestStatus lets a requester follow their request by its code.
@@ -149,12 +169,16 @@ func (s *Server) requestStatus(c *fiber.Ctx) error {
 	var name, status string
 	var pkg, basicID *string
 	var amount int64
+	var slipPending bool
+	var payStatus string
 	err := s.db.QueryRow(c.Context(),
-		`SELECT c.name, c.status, p.name, COALESCE(p.price_satang, 0), lc.basic_id
+		`SELECT c.name, c.status, p.name, COALESCE(p.price_satang, 0), lc.basic_id,
+		        EXISTS (SELECT 1 FROM payment_slips ps WHERE ps.client_id = c.id AND ps.status = 'submitted'),
+		        COALESCE((SELECT pay.status FROM payments pay WHERE pay.client_id = c.id ORDER BY pay.created_at DESC LIMIT 1), '')
 		   FROM clients c
 		   LEFT JOIN packages p ON p.id = c.package_id
 		   LEFT JOIN line_channels lc ON lc.client_id = c.id AND lc.kind = 'client'
-		  WHERE c.request_code = $1`, code).Scan(&name, &status, &pkg, &amount, &basicID)
+		  WHERE c.request_code = $1`, code).Scan(&name, &status, &pkg, &amount, &basicID, &slipPending, &payStatus)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return fiber.NewError(fiber.StatusNotFound, "not found")
 	}
@@ -162,11 +186,13 @@ func (s *Server) requestStatus(c *fiber.Ctx) error {
 		return err
 	}
 	return c.JSON(fiber.Map{
-		"name":          name,
-		"status":        status,
-		"package":       pkg,
-		"amount_satang": amount,
-		"basic_id":      basicID,
+		"name":           name,
+		"status":         status,
+		"package":        pkg,
+		"amount_satang":  amount,
+		"basic_id":       basicID,
+		"slip_pending":   slipPending,
+		"payment_status": payStatus,
 	})
 }
 
@@ -194,4 +220,85 @@ func (s *Server) devPay(c *fiber.Ctx) error {
 		return err
 	}
 	return c.JSON(fiber.Map{"status": status})
+}
+
+// requestPayment returns the PromptPay QR text for a request that is still waiting for payment.
+// The web page turns the text into a QR image. Payment is confirmed by a person (see
+// confirmPayment in platform.go) because a plain PromptPay QR gives us no payment callback.
+func (s *Server) requestPayment(c *fiber.Ctx) error {
+	code := strings.ToUpper(c.Params("code"))
+	cfg := s.getPaymentSettings(c.Context())
+	if len(code) != 6 || cfg.PromptPayID == "" {
+		return fiber.NewError(fiber.StatusNotFound, "not available")
+	}
+	var status, payStatus string
+	var amount int64
+	err := s.db.QueryRow(c.Context(),
+		`SELECT c.status, COALESCE(p.status, ''), COALESCE(p.amount_satang, 0)
+		   FROM clients c
+		   LEFT JOIN LATERAL (SELECT status, amount_satang FROM payments WHERE client_id = c.id ORDER BY created_at DESC LIMIT 1) p ON true
+		  WHERE c.request_code = $1`, code).Scan(&status, &payStatus, &amount)
+	// The QR is shown while a payment is still open: first time, or again after a slip was rejected.
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (payStatus != "pending" || (status != "awaiting_payment" && status != "creating_oa" && status != "ready"))) {
+		return fiber.NewError(fiber.StatusNotFound, "not available")
+	}
+	if err != nil {
+		return err
+	}
+	payload, err := promptpay.Payload(cfg.PromptPayID, amount)
+	if err != nil {
+		log.Printf("promptpay: %v", err)
+		return fiber.NewError(fiber.StatusServiceUnavailable, "payment not available")
+	}
+	return c.JSON(fiber.Map{"amount_satang": amount, "payload": payload, "account_name": cfg.AccountName})
+}
+
+// requestQR draws the PromptPay QR as a PNG so LINE can show it as a picture in the chat.
+// Same conditions as requestPayment: only while a payment is still open for this code.
+func (s *Server) requestQR(c *fiber.Ctx) error {
+	code := strings.ToUpper(strings.TrimSuffix(c.Params("code"), ".png"))
+	payload, ok, err := s.paymentPayloadFor(c.Context(), code)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fiber.NewError(fiber.StatusNotFound, "not available")
+	}
+	png, err := qrcode.Encode(payload, qrcode.Medium, 512)
+	if err != nil {
+		return err
+	}
+	c.Set("Content-Type", "image/png")
+	c.Set("Cache-Control", "private, max-age=300")
+	return c.Send(png)
+}
+
+// paymentPayloadFor returns the PromptPay payload for a request that still has an open payment.
+func (s *Server) paymentPayloadFor(ctx context.Context, code string) (string, bool, error) {
+	cfg := s.getPaymentSettings(ctx)
+	if len(code) != 6 || cfg.PromptPayID == "" {
+		return "", false, nil
+	}
+	var status, payStatus string
+	var amount int64
+	err := s.db.QueryRow(ctx,
+		`SELECT c.status, COALESCE(p.status, ''), COALESCE(p.amount_satang, 0)
+		   FROM clients c
+		   LEFT JOIN LATERAL (SELECT status, amount_satang FROM payments WHERE client_id = c.id ORDER BY created_at DESC LIMIT 1) p ON true
+		  WHERE c.request_code = $1`, code).Scan(&status, &payStatus, &amount)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if payStatus != "pending" || (status != "awaiting_payment" && status != "creating_oa" && status != "ready") {
+		return "", false, nil
+	}
+	payload, err := promptpay.Payload(cfg.PromptPayID, amount)
+	if err != nil {
+		log.Printf("promptpay: %v", err)
+		return "", false, nil
+	}
+	return payload, true, nil
 }
