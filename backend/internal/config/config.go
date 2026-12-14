@@ -20,6 +20,10 @@ type Config struct {
 	// Optional first admin, created at startup only when no platform admin exists yet.
 	BootstrapAdminEmail    string
 	BootstrapAdminPassword string
+	// Optional AI router (internal/server/airouter.go). Off unless all three are set and AI_ROUTER=on.
+	AIRouter     bool
+	AnthropicKey string
+	AIModel      string
 }
 
 func Load() Config {
@@ -33,6 +37,9 @@ func Load() Config {
 		TeamLineUserIDs:        splitList(get("TEAM_LINE_USER_IDS", "")),
 		BootstrapAdminEmail:    get("BOOTSTRAP_ADMIN_EMAIL", ""),
 		BootstrapAdminPassword: get("BOOTSTRAP_ADMIN_PASSWORD", ""),
+		AIRouter:               get("AI_ROUTER", "off") == "on",
+		AnthropicKey:           get("ANTHROPIC_API_KEY", ""),
+		AIModel:                get("AI_MODEL", ""),
 	}
 }
 

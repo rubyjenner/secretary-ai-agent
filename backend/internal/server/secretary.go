@@ -51,7 +51,7 @@ const (
 	msgSecJoined          = "ยินดีต้อนรับเข้าทีมค่ะ ตอนนี้ใช้เลขา AI ได้แล้ว พิมพ์ \"เมนู\" เพื่อดูว่าถามหรือขออะไรได้บ้าง หรือพิมพ์คำถามได้เลยค่ะ"
 	msgSecQAHelp          = "พิมพ์คำถามที่ต้องการได้เลยค่ะ เช่น ลางานต้องแจ้งล่วงหน้ากี่วัน"
 	msgSecOwnerOnly       = "เมนูนี้สำหรับผู้ดูแลของทีมเท่านั้นค่ะ"
-	msgSecNoAnswer        = "ขออภัยค่ะ ยังไม่มีคำตอบสำหรับเรื่องนี้ ส่งเรื่องให้ผู้ดูแลช่วยเพิ่มแล้วนะคะ (พิมพ์ เมนู เพื่อดูสิ่งที่ใช้ได้)"
+	msgSecNoAnswer        = "ขออภัยค่ะ ยังไม่มีคำตอบสำหรับเรื่องนี้ ส่งเรื่องให้ผู้ดูแลช่วยเพิ่มแล้วนะคะ\nลองถามเรื่องข้อมูลของทีม แคมเปญ การอบรม เอกสาร ใบสมัคร หรือนัดหมาย หรือกดปุ่มด้านล่างได้เลยค่ะ"
 	msgSecTooManyCodes    = "มีรหัสเชิญที่ยังไม่ถูกใช้ครบ %d รหัสแล้วค่ะ รอให้ใช้หรือหมดอายุก่อนค่อยสร้างใหม่"
 	msgSecMenu            = "เมนูเลขา AI ค่ะ พิมพ์คำเหล่านี้ได้เลย\n• Sales Campaign : ดูแคมเปญที่เปิดอยู่\n• Training : ดูหลักสูตรอบรม\n• Documents : ดูเอกสารของทีม\n• Application : สมัครสอบ/โครงการ และดูสถานะใบสมัคร\n• Appointment : ดูนัดหมายและจองนัด\n• Q&A : ถามคำถามที่ทีมมักถาม\n\nหรือพิมพ์คำถามของคุณได้เลย"
 	msgSecError           = "ขออภัยค่ะ ระบบขัดข้องชั่วคราว ลองใหม่อีกครั้งนะคะ"
@@ -83,16 +83,16 @@ func (s *Server) handleSecretary(clientID, token string, events []lineEvent) {
 		if ev.ReplyToken == "" || ev.Source.UserID == "" {
 			continue
 		}
-		var replies []string
+		var replies []linebot.Message
 		switch {
 		case ev.Type == "follow":
-			replies = s.secretaryWelcome(ctx, clientID, ev.Source.UserID)
+			replies = textMessages(s.secretaryWelcome(ctx, clientID, ev.Source.UserID)...)
 		case ev.Type == "message" && ev.Message.Type == "text":
-			replies = s.secretaryReply(ctx, clientID, ev.Source.UserID, strings.TrimSpace(ev.Message.Text))
+			replies = s.secretaryMessages(ctx, clientID, ev.Source.UserID, strings.TrimSpace(ev.Message.Text))
 		default:
 			continue
 		}
-		if err := linebot.ReplyText(ctx, token, ev.ReplyToken, replies...); err != nil {
+		if err := linebot.Reply(ctx, token, ev.ReplyToken, replies...); err != nil {
 			log.Printf("secretary reply: %v", err)
 		}
 	}
@@ -157,28 +157,31 @@ func (s *Server) secretaryReply(ctx context.Context, clientID, userID, text stri
 		return []string{msgSecNotMember}
 	}
 
-	lower := strings.ToLower(text)
+	// Menu words and commands must still be the whole message, but spaces, punctuation (a stray
+	// quote copied from a chat) and polite endings (ค่ะ, นะ) are ignored. Nothing is guessed here:
+	// the login link and invite code are only created for exactly these words.
+	cmd := qamatch.Normalize(text)
 	switch {
-	case lower == "เมนู" || lower == "menu" || lower == "help" || lower == "ช่วยเหลือ":
+	case cmd == "เมนู" || cmd == "menu" || cmd == "help" || cmd == "ช่วยเหลือ":
 		return []string{msgSecMenu}
-	case lower == "q&a" || lower == "q & a":
+	case cmd == "qa":
 		return []string{msgSecQAHelp}
-	case lower == "documents":
+	case cmd == "documents":
 		return s.documentsReply(ctx, clientID)
-	case lower == "sales campaign":
+	case cmd == "salescampaign":
 		return s.campaignsReply(ctx, clientID)
-	case lower == "training":
+	case cmd == "training":
 		return s.trainingReply(ctx, clientID)
-	case lower == "application":
+	case cmd == "application":
 		return s.applicationsReply(ctx, clientID, userID)
-	case lower == "appointment":
+	case cmd == "appointment":
 		return s.appointmentsReply(ctx, clientID, userID)
-	case text == "เข้าเว็บ":
+	case cmd == "เข้าเว็บ":
 		if u.role != roleOwner {
 			return []string{msgSecOwnerOnly}
 		}
 		return s.createLoginLink(ctx, clientID, userID)
-	case text == "เชิญสมาชิก":
+	case cmd == "เชิญสมาชิก":
 		if u.role != roleOwner {
 			return []string{msgSecOwnerOnly}
 		}
@@ -190,10 +193,10 @@ func (s *Server) secretaryReply(ctx context.Context, clientID, userID, text stri
 	if appType := applicationTypeFromText(text); appType != "" {
 		return s.submitApplication(ctx, clientID, userID, u, appType)
 	}
-	return s.answerQuestion(ctx, clientID, u, text)
+	return s.answerQuestion(ctx, clientID, userID, u, text)
 }
 
-func (s *Server) answerQuestion(ctx context.Context, clientID string, u secUser, text string) []string {
+func (s *Server) answerQuestion(ctx context.Context, clientID, userID string, u secUser, text string) []string {
 	rows, err := s.db.Query(ctx,
 		`SELECT id::text, question, answer, keywords
 		   FROM qa_items
@@ -234,6 +237,10 @@ func (s *Server) answerQuestion(ctx context.Context, clientID string, u secUser,
 		return []string{b.String()}
 	}
 
+	// No Q&A matched. Understand ordinary wording (menus, greetings; optional AI pick) before giving up.
+	if reply := s.routeFreeText(ctx, clientID, userID, text, items); reply != nil {
+		return reply
+	}
 	s.logUnanswered(ctx, clientID, u.memberID, text)
 	return []string{msgSecNoAnswer}
 }
