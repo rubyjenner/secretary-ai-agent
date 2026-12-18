@@ -158,6 +158,8 @@ func (s *Server) attachChannel(c *fiber.Ctx) error {
 		return err
 	}
 
+	go s.autoSecretaryMenu(id)
+
 	released, err := s.releaseIfReady(ctx, id)
 	if err != nil {
 		return err

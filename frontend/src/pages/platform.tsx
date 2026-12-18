@@ -41,6 +41,16 @@ export function Requests() {
   const [formError, setFormError] = useState("");
   const [notice, setNotice] = useState("");
 
+  const rebuildMenu = async (r: Row) => {
+    setNotice("");
+    try {
+      await api(`/api/platform/clients/${r.id}/richmenu`, { method: "POST" });
+      setNotice(`สร้างเมนู (Rich menu) ให้ OA ของ ${r.name} แล้ว ลูกค้าอาจต้องปิด-เปิดแชตเพื่อเห็นเมนูใหม่`);
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "สร้างเมนูไม่สำเร็จ");
+    }
+  };
+
   const attach = async () => {
     if (!target) return;
     setFormError("");
@@ -118,6 +128,9 @@ export function Requests() {
               <td>
                 {r.status === "creating_oa" && (
                   <button className="primary small" onClick={() => setTarget(r)}>{r.basic_id ? "แก้ LINE OA" : "ผูก LINE OA"}</button>
+                )}
+                {r.basic_id && (r.status === "creating_oa" || r.status === "ready") && (
+                  <button className="small" onClick={() => rebuildMenu(r)}>สร้างเมนูใหม่</button>
                 )}
               </td>
             </tr>
@@ -565,6 +578,7 @@ const actionLabel: Record<string, string> = {
   payment_confirmed: "ยืนยันรับเงิน",
   payment_confirmed_manual: "ยืนยันรับเงินด้วยมือ",
   oa_attached: "ผูก LINE OA",
+  richmenu_installed: "สร้างเมนู (Rich menu) ให้ OA เลขา",
   oa_delivered: "ส่งมอบ OA ให้ลูกค้า",
   support_closed: "ปิดเรื่องข้อความถึงทีมงาน",
   support_auto_closed: "ระบบปิดเรื่องที่ไม่มีความเคลื่อนไหว",
@@ -588,7 +602,6 @@ const actionLabel: Record<string, string> = {
   appointment_deleted: "ลบนัดหมาย",
   emp_viewed: "เปิดการ์ดพนักงานใน LINE",
   emp_list: "เปิดรายชื่อพนักงานใน LINE",
-  emp_monthly_summary: "ดูสรุปพนักงานรายเดือนใน LINE",
   emp_viewer_approved: "อนุมัติผู้ดูข้อมูลพนักงาน",
   emp_viewer_blocked: "ปิดสิทธิ์ผู้ดูข้อมูลพนักงาน",
   emp_viewer_removed: "ลบผู้ดูข้อมูลพนักงาน",

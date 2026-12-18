@@ -60,6 +60,17 @@ const (
 	msgSecApplicationHelp = "เมนูใบสมัครค่ะ เลือกพิมพ์ประเภทที่ต้องการสมัครได้เลย\n• สมัครสอบตัวแทน\n• สมัครเข้าโครงการ FA Prime\n• สมัครเข้าโครงการ FA Standard\n• สมัครเรียน IC license\n• สมัครสอบ IC license\n\nเมื่อส่งแล้ว หัวหน้าทีมจะติดตามและอัปเดตสถานะให้ค่ะ"
 )
 
+const msgSecNoFiles = "ตอนนี้เลขารับเฉพาะข้อความค่ะ ยังอ่านรูปหรือไฟล์ไม่ได้ พิมพ์ข้อความหรือกดเมนูด้านล่างได้เลยนะคะ"
+
+// isFileMessage: message types the secretary cannot read yet (stickers and the like stay silent).
+func isFileMessage(t string) bool {
+	switch t {
+	case "image", "file", "video", "audio":
+		return true
+	}
+	return false
+}
+
 type secRole int
 
 const (
@@ -89,6 +100,8 @@ func (s *Server) handleSecretary(clientID, token string, events []lineEvent) {
 			replies = textMessages(s.secretaryWelcome(ctx, clientID, ev.Source.UserID)...)
 		case ev.Type == "message" && ev.Message.Type == "text":
 			replies = s.secretaryMessages(ctx, clientID, ev.Source.UserID, strings.TrimSpace(ev.Message.Text))
+		case ev.Type == "message" && isFileMessage(ev.Message.Type):
+			replies = textMessages(msgSecNoFiles)
 		default:
 			continue
 		}

@@ -264,12 +264,9 @@ func (s *Server) routeFreeText(ctx context.Context, clientID, userID, text strin
 
 // ---- LINE buttons under the secretary's replies ----
 
+// secQuick is a single "เมนู" button. The six menu buttons live in the OA's Rich menu
+// (see richmenu.go); the text menu stays one tap away for people whose app does not show it.
 var secQuick = []linebot.QuickReply{
-	{Label: "Sales Campaign", Text: "Sales Campaign"},
-	{Label: "Training", Text: "Training"},
-	{Label: "Documents", Text: "Documents"},
-	{Label: "Application", Text: "Application"},
-	{Label: "Appointment", Text: "Appointment"},
 	{Label: "เมนู", Text: "เมนู"},
 }
 

@@ -339,7 +339,10 @@ func (s *Server) updateApplication(c *fiber.Ctx) error {
 	if len([]rune(in.Note)) > 1000 {
 		return fiber.NewError(400, "หมายเหตุต้องไม่เกิน 1,000 ตัวอักษร")
 	}
-	kind := s.lookupText(c.Context(), `SELECT application_type FROM applications WHERE client_id=$1 AND id=$2`, clientID(c), id)
+	var applicant, kind, prevStatus string
+	_ = s.db.QueryRow(c.Context(),
+		`SELECT COALESCE(applicant_line_user_id,''), application_type, status FROM applications WHERE client_id=$1 AND id=$2`,
+		clientID(c), id).Scan(&applicant, &kind, &prevStatus)
 
 	tag, err := s.db.Exec(
 		c.Context(),
@@ -364,6 +367,9 @@ func (s *Server) updateApplication(c *fiber.Ctx) error {
 	}
 
 	s.auditClient(c.Context(), clientID(c).String(), "application_status", kind+":"+in.Status)
+	if applicant != "" && prevStatus != in.Status && in.Status != "received" {
+		go s.notifyApplicationStatus(clientID(c).String(), applicant, kind, in.Status, in.Note)
+	}
 	return c.JSON(fiber.Map{"ok": true})
 }
 
