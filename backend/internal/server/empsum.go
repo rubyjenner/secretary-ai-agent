@@ -13,7 +13,7 @@ import (
 )
 
 // summaryPrefixes are the command words, longest first.
-var summaryPrefixes = []string{"สรุปรายเดือน", "สรุปเดือนนี้", "สรุปพนักงาน", "สรุปเดือน"}
+var summaryPrefixes = []string{"สรุปรายเดือน", "รายงานรายเดือน", "สรุปเดือนนี้", "รายงานเดือนนี้", "สรุปพนักงาน", "รายงานพนักงาน", "สรุปเดือน", "รายงานเดือน"}
 
 // monthAliases maps folded month names (foldName: no dots/spaces/tone marks) to 1..12.
 var monthAliases = buildMonthAliases()
@@ -58,6 +58,15 @@ func parseEmpSummaryCommand(command string, today time.Time) (month time.Time, m
 	text := strings.ToLower(strings.TrimSpace(command))
 	text = strings.Trim(text, "\"'“”‘’ ")
 	rest, found := "", false
+	// A bare "สรุป" (optionally with a polite ending) means the current month.
+	bare := text
+	for _, w := range []string{"ค่ะ", "คะ", "ครับ", "นะ", "หน่อย", "ด้วย", "ให้", " "} {
+		bare = strings.ReplaceAll(bare, w, "")
+	}
+	if bare == "สรุป" || bare == "รายงาน" {
+		today = dateOnly(today)
+		return time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC), true, true
+	}
 	for _, p := range summaryPrefixes {
 		if strings.HasPrefix(text, p) {
 			rest, found = strings.TrimSpace(strings.TrimPrefix(text, p)), true
@@ -67,7 +76,7 @@ func parseEmpSummaryCommand(command string, today time.Time) (month time.Time, m
 	if !found {
 		return time.Time{}, false, false
 	}
-	if text == "สรุปเดือนนี้" {
+	if text == "สรุปเดือนนี้" || text == "รายงานเดือนนี้" {
 		rest = ""
 	}
 	today = dateOnly(today)
@@ -230,7 +239,11 @@ func (s *Server) empMonthlySummaryForMonth(ctx context.Context, v empViewer, sel
 		who = "LINE"
 	}
 	s.auditSystem(ctx, "emp_monthly_summary", who)
-	return textMessages(formatEmpMonthlySummaryForMonth(data.Emps, selectedMonth))
+	sheetURL := ""
+	if s.emp.client != nil && strings.TrimSpace(s.emp.client.sheetID) != "" {
+		sheetURL = "https://docs.google.com/spreadsheets/d/" + s.emp.client.sheetID + "/edit"
+	}
+	return []linebot.Message{empSummaryCard(data.Emps, selectedMonth, sheetURL)}
 }
 
-const msgEmpSummaryBad = "ไม่เข้าใจเดือนที่ต้องการค่ะ ลองพิมพ์แบบนี้ได้เลย\n• สรุปรายเดือน\n• สรุปรายเดือน พ.ย.\n• สรุปรายเดือน พฤศจิกายน\n• สรุปรายเดือน 11/2569\n• สรุปรายเดือน เดือนที่แล้ว\n(ดูย้อนหลังได้ ไม่รองรับเดือนในอนาคต)"
+const msgEmpSummaryBad = "ไม่เข้าใจเดือนที่ต้องการค่ะ ลองพิมพ์แบบนี้ได้เลย\n• สรุป หรือ รายงาน\n• สรุปรายเดือน\n• สรุปรายเดือน พ.ย.\n• สรุปรายเดือน พฤศจิกายน\n• สรุปรายเดือน 11/2569\n• สรุปรายเดือน เดือนที่แล้ว\n(ดูย้อนหลังได้ ไม่รองรับเดือนในอนาคต)"

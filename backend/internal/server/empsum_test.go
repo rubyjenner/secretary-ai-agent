@@ -1,18 +1,19 @@
 package server
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 )
 
 func TestIsEmpMonthlySummaryCommand(t *testing.T) {
-	for _, input := range []string{"สรุปรายเดือน", "สรุปเดือนนี้", "สรุปพนักงาน"} {
+	for _, input := range []string{"สรุปรายเดือน", "สรุปเดือนนี้", "สรุปพนักงาน", "สรุป", "รายงาน", "รายงานรายเดือน"} {
 		if !isEmpMonthlySummaryCommand(input) {
 			t.Errorf("expected %q to be recognized", input)
 		}
 	}
-	for _, input := range []string{"สรุปรายชื่อ", "สรุป", "รายชื่อ"} {
+	for _, input := range []string{"สรุปรายชื่อ", "รายชื่อ"} {
 		if isEmpMonthlySummaryCommand(input) {
 			t.Errorf("did not expect %q to be recognized", input)
 		}
@@ -111,6 +112,16 @@ func TestParseEmpSummaryCommandMonths(t *testing.T) {
 		want time.Time
 	}{
 		{"สรุปรายเดือน", d(2026, 12, 1)},
+		{"สรุป", d(2026, 12, 1)},
+		{"รายงาน", d(2026, 12, 1)},
+		{"รายงานค่ะ", d(2026, 12, 1)},
+		{"รายงานรายเดือน", d(2026, 12, 1)},
+		{"รายงานเดือนนี้", d(2026, 12, 1)},
+		{"รายงานรายเดือน 11/2569", d(2026, 11, 1)},
+		{"รายงานพนักงาน พ.ย.", d(2026, 11, 1)},
+		{"สรุปค่ะ", d(2026, 12, 1)},
+		{"สรุปหน่อยค่ะ", d(2026, 12, 1)},
+		{"สรุปให้หน่อย", d(2026, 12, 1)},
 		{"สรุปรายเดือนค่ะ", d(2026, 12, 1)},
 		{"สรุปเดือนนี้", d(2026, 12, 1)},
 		{"สรุปรายเดือน 11/2569", d(2026, 11, 1)},
@@ -142,7 +153,7 @@ func TestParseEmpSummaryCommandMonths(t *testing.T) {
 			t.Errorf("%q matched=%v ok=%v, want matched and not ok", in, matched, ok)
 		}
 	}
-	for _, in := range []string{"สรุป", "สรุปรายชื่อ", "สมชาย"} {
+	for _, in := range []string{"สรุปรายชื่อ", "สมชาย"} {
 		if _, matched, _ := parseEmpSummaryCommand(in, today); matched {
 			t.Errorf("%q should not be a summary command", in)
 		}
@@ -152,3 +163,30 @@ func TestParseEmpSummaryCommandMonths(t *testing.T) {
 		t.Errorf("november in january = %v %v", got, ok)
 	}
 }
+
+func TestEmpSummaryCard(t *testing.T) {
+	emps := []employee{
+		{EmpNo: "EMP002", FirstTH: "สมหญิง", LastTH: "รักงาน", StartDate: ptr(d(2022, 10, 16))},
+		{EmpNo: "EMP003", FirstTH: "สมหมาย", LastTH: "ตั้งใจ", StartDate: ptr(d(2026, 11, 2))},
+		{EmpNo: "EMP004", FirstTH: "สมรัก", LastTH: "มีนา", StartDate: ptr(d(2021, 4, 5)), EndDate: ptr(d(2026, 11, 30))},
+	}
+	joined, left := empSummaryPeople(emps, d(2026, 11, 1))
+	if len(joined) != 1 || joined[0].EmpNo != "EMP003" || len(left) != 1 || left[0].EmpNo != "EMP004" {
+		t.Fatalf("joined=%v left=%v", joined, left)
+	}
+	text := fmt.Sprint(empSummaryCard(emps, d(2026, 11, 1), "https://docs.google.com/spreadsheets/d/X/edit"))
+	for _, want := range []string{"ประจำเดือน พ.ย. 2569", "▲", "▼", "สมหมาย ตั้งใจ", "EMP003", "สมรัก มีนา", "EMP004", "3 คน", "ดูทั้งหมดในชีต"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("card missing %q", want)
+		}
+	}
+	if strings.Contains(fmt.Sprint(empSummaryCard(emps, d(2026, 11, 1), "")), "ดูทั้งหมดในชีต") {
+		t.Error("no sheet url -> no button")
+	}
+	dec := fmt.Sprint(empSummaryCard(emps, d(2026, 12, 1), ""))
+	if !strings.Contains(dec, "ไม่มี") {
+		t.Error("empty sections should say ไม่มี")
+	}
+}
+
+func ptr(t time.Time) *time.Time { return &t }

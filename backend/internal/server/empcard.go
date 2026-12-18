@@ -169,6 +169,9 @@ func cardRows(e employee, fields []empField, today time.Time) []cardRow {
 		if !f.ShowOnCard {
 			continue
 		}
+		if key, ok := statusFieldKey(fields); ok && f.Key == key && strings.TrimSpace(e.Extra[key]) != "" {
+			continue // shown at the top of the card
+		}
 		v := strings.TrimSpace(e.Extra[f.Key])
 		if v == "" {
 			continue
@@ -191,6 +194,21 @@ func empCard(e employee, fields []empField, today time.Time) linebot.Message {
 		status, color = "สิ้นสุดการทำงานแล้ว", "#B4281F"
 	case "future":
 		status, color = "ยังไม่เริ่มงาน", "#B7791F"
+	}
+
+	// If the sheet has a "สถานะ"/"Status" column with a value, show that at the top of the card
+	// instead of the automatic label, so the head and the data never disagree.
+	if key, ok := statusFieldKey(fields); ok {
+		if v := strings.TrimSpace(e.Extra[key]); v != "" {
+			status, color = "สถานะ: "+v, "#06A04A"
+			low := strings.ToLower(v)
+			for _, w := range []string{"inactive", "ลาออก", "สิ้นสุด", "พ้น", "resign", "terminated", "ended"} {
+				if strings.Contains(low, w) {
+					color = "#B4281F"
+					break
+				}
+			}
+		}
 	}
 
 	head := []any{
@@ -285,4 +303,15 @@ func empIntent(text string) string {
 		}
 	}
 	return "search"
+}
+
+// statusFieldKey finds the extra field called "สถานะ" / "Status", if the sheet has one.
+func statusFieldKey(fields []empField) (string, bool) {
+	for _, f := range fields {
+		switch normHeader(f.Label) {
+		case "สถานะ", "status", "สถานะการทำงาน", "สถานะพนักงาน":
+			return f.Key, true
+		}
+	}
+	return "", false
 }

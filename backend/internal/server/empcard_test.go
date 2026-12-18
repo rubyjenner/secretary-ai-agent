@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -93,5 +94,25 @@ func TestSearchWords(t *testing.T) {
 	}
 	if empIntent("เมนู") != "menu" || empIntent("สวัสดี") != "greet" || empIntent("สมชาย") != "search" {
 		t.Error("intent")
+	}
+}
+
+func TestCardStatusFromSheet(t *testing.T) {
+	today := time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC)
+	fields := []empField{{Key: "16", Label: "สถานะ", Kind: "text", ShowOnCard: true}, {Key: "13", Label: "เบอร์ติดต่อ", Kind: "text", ShowOnCard: true}}
+	e := employee{EmpNo: "EMP003", FirstTH: "สมหมาย", Extra: map[string]string{"16": "Inactive", "13": "083-234-5678"}}
+	for _, r := range cardRows(e, fields, today) {
+		if r.label == "สถานะ" {
+			t.Errorf("status should be at the top, not in the rows")
+		}
+	}
+	card := empCard(e, fields, today)
+	if !strings.Contains(fmt.Sprint(card), "สถานะ: Inactive") {
+		t.Errorf("card head should show the sheet status: %v", card)
+	}
+	// no status column -> automatic label still works and the row list is unchanged
+	e2 := employee{EmpNo: "EMP004", FirstTH: "สมรัก", Extra: map[string]string{}}
+	if !strings.Contains(fmt.Sprint(empCard(e2, nil, today)), "พนักงานปัจจุบัน") {
+		t.Error("fallback label missing")
 	}
 }
