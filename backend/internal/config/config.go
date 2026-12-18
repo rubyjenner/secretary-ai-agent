@@ -24,6 +24,11 @@ type Config struct {
 	AIRouter     bool
 	AnthropicKey string
 	AIModel      string
+	// Employee-info OA reads its data from a Google Sheet through a read-only service account.
+	GoogleSheetID  string
+	GoogleSheetTab string // tab name; empty = the first tab
+	GoogleSAJSON   string // the service account key file content (one line is fine)
+	GoogleSAFile   string // or the path of that file
 }
 
 func Load() Config {
@@ -40,6 +45,10 @@ func Load() Config {
 		AIRouter:               get("AI_ROUTER", "off") == "on",
 		AnthropicKey:           get("ANTHROPIC_API_KEY", ""),
 		AIModel:                get("AI_MODEL", ""),
+		GoogleSheetID:          get("GOOGLE_SHEET_ID", ""),
+		GoogleSheetTab:         get("GOOGLE_SHEET_TAB", ""),
+		GoogleSAJSON:           get("GOOGLE_SERVICE_ACCOUNT_JSON", ""),
+		GoogleSAFile:           get("GOOGLE_SERVICE_ACCOUNT_FILE", ""),
 	}
 }
 

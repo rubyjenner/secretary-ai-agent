@@ -2,9 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { bellEnabled, ring, setBellEnabled } from "./bell";
 import { api } from "./api";
 import { Icon } from "./icons";
+import { setTheme, useTheme, type ThemeMode } from "./theme";
+import { setLang, useLang } from "./i18n";
 import { Store } from "./pages/store";
 import { RequireAdmin } from "./pages/login";
-import { Requests, Clients, Payments, PaymentSettings, Support, CentralDocs } from "./pages/platform";
+import { Requests, Clients, Payments, PaymentSettings, Support, CentralDocs, History } from "./pages/platform";
+import { Employees } from "./pages/employees";
 import { RequireClient, Overview, QAPage, UnansweredPage, MembersPage, DocumentsPage, Menus, CampaignsPage, TrainingPage, ApplicationsPage, AppointmentsPage } from "./pages/client";
 
 type Group = "store" | "platform" | "client";
@@ -32,6 +35,8 @@ const groups: { key: Group; title: string; caption: string; icon: string; items:
       { key: "payments", label: "การชำระเงิน", icon: "wallet" },
       { key: "paysettings", label: "ตั้งค่าบัญชีรับเงิน", icon: "grid" },
       { key: "centraldocs", label: "คลังเอกสารกลาง", icon: "folder" },
+      { key: "employees", label: "ข้อมูลพนักงาน", icon: "users" },
+      { key: "history", label: "ประวัติการดำเนินการ", icon: "history" },
     ],
   },
   {
@@ -62,6 +67,8 @@ const pages: Record<string, () => JSX.Element> = {
   paysettings: PaymentSettings,
   support: Support,
   centraldocs: CentralDocs,
+  employees: Employees,
+  history: History,
   overview: Overview,
   qa: QAPage,
   unanswered: UnansweredPage,
@@ -88,6 +95,8 @@ function useBadges() {
         next.verifying = r.filter((x) => (x as { payment_status?: string | null }).payment_status === "verifying").length;
         const s = await api<{ status: string; last_sender: string | null }[]>("/api/platform/support");
         next.support = s.filter((x) => x.status === "open" && x.last_sender !== "team").length;
+        const v = await api<{ status: string }[]>("/api/platform/employee-viewers");
+        next.employees = v.filter((x) => x.status === "pending").length;
       } catch {
         /* not logged in or backend down: no badges */
       }
@@ -125,6 +134,8 @@ export default function App() {
   const [page, setPage] = useState(() => (window.location.hash.startsWith("#login=") ? "overview" : "store"));
   const badges = useBadges();
   const [bell, setBell] = useState(bellEnabled);
+  const theme = useTheme();
+  const lang = useLang();
 
   const group = groups.find((g) => g.items.some((i) => i.key === page)) ?? groups[0];
   const item = group.items.find((i) => i.key === page)!;
@@ -170,22 +181,45 @@ export default function App() {
           <span className="crumb">
             {group.title} <i>›</i> <strong>{item.label}</strong>
           </span>
-          {group.key === "platform" && (
-            <button
-              type="button"
-              onClick={() => {
-                const next = !bell;
-                setBell(next);
-                setBellEnabled(next);
-              }}
-              title="เสียงกระดิ่งเมื่อมีสลิปใหม่ คำขอใหม่ หรือข้อความถึงทีมงาน"
-            >
-              เสียงแจ้งเตือน: {bell ? "เปิด" : "ปิด"}
+          <div className="tools">
+            {group.key === "platform" && (
+              <button
+                type="button"
+                className={`iconbtn ${bell ? "" : "off"}`}
+                aria-pressed={bell}
+                onClick={() => {
+                  const next = !bell;
+                  setBell(next);
+                  setBellEnabled(next);
+                }}
+                title={bell ? "เสียงแจ้งเตือน: เปิด (กดเพื่อปิด)" : "เสียงแจ้งเตือน: ปิด (กดเพื่อเปิด)"}
+                aria-label="เสียงกระดิ่งเมื่อมีสลิปใหม่ คำขอใหม่ หรือข้อความถึงทีมงาน"
+              >
+                <Icon name={bell ? "bell" : "bellOff"} size={19} />
+                {todo > 0 && <span className="ping" aria-hidden="true" />}
+              </button>
+            )}
+            <div className="seg" role="group" aria-label="ธีม">
+              {(
+                [
+                  ["light", "sun", "สว่าง"],
+                  ["dark", "moon", "มืด"],
+                  ["system", "monitor", "ตามเครื่อง"],
+                ] as [ThemeMode, string, string][]
+              ).map(([m, icon, label]) => (
+                <button key={m} type="button" aria-pressed={theme === m} title={label} aria-label={label} onClick={() => setTheme(m)}>
+                  <Icon name={icon} size={17} />
+                </button>
+              ))}
+            </div>
+            <button type="button" className="iconbtn lang" title="ภาษา" aria-label="ภาษา" onClick={() => setLang(lang === "th" ? "en" : "th")}>
+              <Icon name="globe" size={18} />
+              <span>{lang === "th" ? "ไทย" : "EN"}</span>
             </button>
-          )}
+          </div>
           <span className={`pill ${group.key}`}>{group.key === "store" ? "มุมมองลูกค้า" : group.key === "platform" ? "มุมมองทีมงาน" : "มุมมองเจ้าของทีม"}</span>
         </header>
-        <main className="main">
+        <main className="main" {...(group.key === "platform" ? { "data-no-i18n": "" } : {})}>
           {group.key === "platform" ? (
             <RequireAdmin>
               <Page />

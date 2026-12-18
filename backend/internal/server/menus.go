@@ -141,6 +141,7 @@ func (s *Server) createMenuContent(c *fiber.Ctx, table string) error {
 		return err
 	}
 
+	s.auditClient(c.Context(), clientID(c).String(), "menu_created", table+":"+in.Title)
 	return c.Status(201).JSON(fiber.Map{"id": id})
 }
 
@@ -185,6 +186,7 @@ func (s *Server) updateMenuContent(c *fiber.Ctx, table string) error {
 		return fiber.NewError(404, "not found")
 	}
 
+	s.auditClient(c.Context(), clientID(c).String(), "menu_updated", table+":"+in.Title)
 	return c.JSON(fiber.Map{"ok": true})
 }
 
@@ -193,6 +195,9 @@ func (s *Server) deleteMenuContent(c *fiber.Ctx, table string) error {
 	if _, err := uuid.Parse(id); err != nil {
 		return fiber.NewError(400, "invalid id")
 	}
+	// Remember the title for the history: once deleted it can not be looked up. table is fixed
+	// by the handlers above, never from user input.
+	title := s.lookupText(c.Context(), `SELECT title FROM `+table+` WHERE client_id=$1 AND id=$2`, clientID(c), id)
 
 	tag, err := s.db.Exec(
 		c.Context(),
@@ -207,6 +212,7 @@ func (s *Server) deleteMenuContent(c *fiber.Ctx, table string) error {
 		return fiber.NewError(404, "not found")
 	}
 
+	s.auditClient(c.Context(), clientID(c).String(), "menu_deleted", table+":"+title)
 	return c.JSON(fiber.Map{"ok": true})
 }
 
@@ -333,6 +339,7 @@ func (s *Server) updateApplication(c *fiber.Ctx) error {
 	if len([]rune(in.Note)) > 1000 {
 		return fiber.NewError(400, "หมายเหตุต้องไม่เกิน 1,000 ตัวอักษร")
 	}
+	kind := s.lookupText(c.Context(), `SELECT application_type FROM applications WHERE client_id=$1 AND id=$2`, clientID(c), id)
 
 	tag, err := s.db.Exec(
 		c.Context(),
@@ -356,6 +363,7 @@ func (s *Server) updateApplication(c *fiber.Ctx) error {
 		return fiber.NewError(404, "not found")
 	}
 
+	s.auditClient(c.Context(), clientID(c).String(), "application_status", kind+":"+in.Status)
 	return c.JSON(fiber.Map{"ok": true})
 }
 
@@ -788,6 +796,7 @@ func (s *Server) createAppointment(c *fiber.Ctx) error {
 		return err
 	}
 
+	s.auditClient(c.Context(), clientID(c).String(), "appointment_created", in.Title)
 	return c.Status(201).JSON(fiber.Map{
 		"id":   id,
 		"code": code,
@@ -799,6 +808,7 @@ func (s *Server) deleteAppointment(c *fiber.Ctx) error {
 	if _, err := uuid.Parse(id); err != nil {
 		return fiber.NewError(400, "invalid id")
 	}
+	title := s.lookupText(c.Context(), `SELECT title FROM appointment_events WHERE client_id=$1 AND id=$2`, clientID(c), id)
 
 	tag, err := s.db.Exec(
 		c.Context(),
@@ -813,6 +823,7 @@ func (s *Server) deleteAppointment(c *fiber.Ctx) error {
 		return fiber.NewError(404, "not found")
 	}
 
+	s.auditClient(c.Context(), clientID(c).String(), "appointment_deleted", title)
 	return c.JSON(fiber.Map{"ok": true})
 }
 

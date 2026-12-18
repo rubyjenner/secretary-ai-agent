@@ -1,5 +1,8 @@
 import { useSyncExternalStore } from "react";
-import { en } from "./dict";
+import { en as enBase } from "./dict";
+import { enMore } from "./dictMore";
+
+export const en: Record<string, string> = { ...enBase, ...enMore };
 
 // Thai is the source language: every visible string is written in Thai and looked up here.
 // English comes from dict.ts. A missing English entry falls back to the Thai text.
@@ -31,6 +34,11 @@ export function setLang(next: Lang) {
   }
   document.documentElement.lang = next;
   listeners.forEach((l) => l());
+}
+
+export function onLangChange(cb: () => void) {
+  listeners.add(cb);
+  return () => listeners.delete(cb);
 }
 
 export function useLang(): Lang {

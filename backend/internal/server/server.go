@@ -1,6 +1,7 @@
 package server
 
 import (
+	"log"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -17,12 +18,22 @@ type Server struct {
 	cfg    config.Config
 	db     *pgxpool.Pool
 	jwtKey []byte
+	// employee-info OA: the Google Sheet reader (nil client = not configured)
+	emp        *empStore
+	empInitErr string
 }
 
 // New builds the app. masterKey is the 32-byte SECRET_KEY; the session-signing key is
 // derived from it so the same bytes are never used for both encryption and signing.
 func New(cfg config.Config, pool *pgxpool.Pool, masterKey []byte) *fiber.App {
 	s := &Server{cfg: cfg, db: pool, jwtKey: auth.DeriveKey(masterKey, "secretary/session/v1")}
+
+	sheet, sheetErr := newSheetsClient(cfg)
+	if sheetErr != nil {
+		log.Printf("employee sheet: %v", sheetErr)
+		s.empInitErr = sheetErr.Error()
+	}
+	s.emp = newEmpStore(sheet)
 
 	app := fiber.New(fiber.Config{BodyLimit: 4 * 1024 * 1024})
 	app.Use(recover.New(), logger.New())
@@ -90,6 +101,7 @@ func New(cfg config.Config, pool *pgxpool.Pool, masterKey []byte) *fiber.App {
 	// Platform admin API (us / partner). Sees all clients.
 	platform := app.Group("/api/platform", s.requirePlatform)
 	platform.Get("/requests", s.listRequests)
+	platform.Get("/activity", s.listActivity)
 	platform.Get("/clients", s.listClients)
 	platform.Post("/clients/:id/channel", s.attachChannel)
 	platform.Get("/settings/payment", s.getPaymentSettingsHandler)
@@ -106,6 +118,15 @@ func New(cfg config.Config, pool *pgxpool.Pool, masterKey []byte) *fiber.App {
 	platform.Post("/documents", s.createCentralDoc)
 	platform.Put("/documents/:id", s.updateCentralDoc)
 	platform.Delete("/documents/:id", s.deleteCentralDoc)
+
+	// Employee info OA (ข้อมูลพนักงาน แวนเนส พลัส): data comes from a Google Sheet; here: who may ask the bot, the OA itself.
+	platform.Get("/employee-viewers", s.listEmpViewers)
+	platform.Post("/employee-viewers/:id/approve", s.setEmpViewerStatus("approved"))
+	platform.Post("/employee-viewers/:id/block", s.setEmpViewerStatus("blocked"))
+	platform.Delete("/employee-viewers/:id", s.deleteEmpViewer)
+	platform.Get("/empinfo/channel", s.getEmpChannel)
+	platform.Put("/empinfo/channel", s.putEmpChannel)
+	platform.Get("/empinfo/sheet", s.sheetStatus)
 
 	return app
 }

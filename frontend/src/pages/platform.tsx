@@ -544,3 +544,179 @@ export function CentralDocs() {
     </>
   );
 }
+
+// ---------- history: who did what and when (read only) ----------
+
+type Activity = { id: number; at: string; actor: string; who: string; action: string; target: string; client: string };
+
+const actorLabel: Record<string, string> = {
+  platform_admin: "ทีมงาน",
+  client_admin: "เจ้าของทีม",
+  requester: "ผู้ขอใช้บริการ",
+  system: "ระบบ",
+  payment: "ระบบชำระเงิน",
+};
+
+const actionLabel: Record<string, string> = {
+  login: "เข้าสู่ระบบ",
+  request_created: "ส่งคำขอใช้บริการ",
+  slip_submitted: "แนบสลิป",
+  slip_rejected: "ปฏิเสธสลิป (สลิปไม่ตรง)",
+  payment_confirmed: "ยืนยันรับเงิน",
+  payment_confirmed_manual: "ยืนยันรับเงินด้วยมือ",
+  oa_attached: "ผูก LINE OA",
+  oa_delivered: "ส่งมอบ OA ให้ลูกค้า",
+  support_closed: "ปิดเรื่องข้อความถึงทีมงาน",
+  support_auto_closed: "ระบบปิดเรื่องที่ไม่มีความเคลื่อนไหว",
+  payment_settings_changed: "เปลี่ยนบัญชีรับเงิน",
+  central_doc_created: "เพิ่มเอกสารกลาง",
+  central_doc_updated: "แก้เอกสารกลาง",
+  central_doc_deleted: "ลบเอกสารกลาง",
+  client_login: "เข้าเว็บ (ลิงก์จาก LINE)",
+  doc_added: "เพิ่มเอกสารในคลังทีม",
+  doc_imported: "ดึงเอกสารจากคลังกลาง",
+  doc_removed: "เอาเอกสารออกจากคลังทีม",
+  qa_created: "เพิ่ม Q&A",
+  qa_updated: "แก้ Q&A",
+  qa_deleted: "ลบ Q&A",
+  qa_from_unanswered: "เปลี่ยนคำถามที่ตอบไม่ได้เป็น Q&A",
+  menu_created: "เพิ่มรายการ",
+  menu_updated: "แก้รายการ",
+  menu_deleted: "ลบรายการ",
+  application_status: "เปลี่ยนสถานะใบสมัคร",
+  appointment_created: "สร้างนัดหมาย",
+  appointment_deleted: "ลบนัดหมาย",
+  emp_viewed: "เปิดการ์ดพนักงานใน LINE",
+  emp_list: "เปิดรายชื่อพนักงานใน LINE",
+  emp_monthly_summary: "ดูสรุปพนักงานรายเดือนใน LINE",
+  emp_viewer_approved: "อนุมัติผู้ดูข้อมูลพนักงาน",
+  emp_viewer_blocked: "ปิดสิทธิ์ผู้ดูข้อมูลพนักงาน",
+  emp_viewer_removed: "ลบผู้ดูข้อมูลพนักงาน",
+  empinfo_oa_attached: "ผูก LINE OA ข้อมูลพนักงาน",
+};
+
+const memberStatusLabel: Record<string, string> = { active: "เปิดใช้งานสมาชิก", disabled: "ปิดสมาชิก" };
+const menuTableLabel: Record<string, string> = { sales_campaigns: "แคมเปญ", training_items: "Training" };
+const appTypeLabel: Record<string, string> = {
+  agent_exam: "สมัครสอบตัวแทน",
+  fa_prime: "FA Prime",
+  fa_standard: "FA Standard",
+  ic_course: "เรียน IC license",
+  ic_exam: "สอบ IC license",
+};
+const appStatusLabel: Record<string, string> = { received: "รับเรื่อง", reviewing: "กำลังตรวจ", approved: "ผ่าน", rejected: "ไม่ผ่าน" };
+
+function describeAction(a: Activity): string {
+  if (a.action.startsWith("member_")) return memberStatusLabel[a.action.slice(7)] ?? `สมาชิก: ${a.action.slice(7)}`;
+  return actionLabel[a.action] ?? a.action;
+}
+
+// The target is a short machine value; turn the ones we know into words and show the rest as is.
+function describeTarget(a: Activity): string {
+  const i = a.target.indexOf(":");
+  if (a.action.startsWith("menu_") && i > 0) {
+    const table = a.target.slice(0, i);
+    return `${menuTableLabel[table] ?? table}: ${a.target.slice(i + 1)}`;
+  }
+  if (a.action === "application_status" && i > 0) {
+    const kind = a.target.slice(0, i);
+    return `${appTypeLabel[kind] ?? kind} → ${appStatusLabel[a.target.slice(i + 1)] ?? a.target.slice(i + 1)}`;
+  }
+  if (a.action === "login") return a.who;
+  // ids and fixed words say little to a reader
+  if (/^[0-9a-f-]{36}$/i.test(a.target) || a.target === "settings" || a.target === "promptpay") return "";
+  return a.target;
+}
+
+const whenTh = (iso: string) => new Date(iso).toLocaleString("th-TH", { timeZone: "Asia/Bangkok" });
+const PAGE = 50;
+
+export function History() {
+  const [rows, setRows] = useState<Activity[]>([]);
+  const [clients, setClients] = useState<{ id: string; name: string }[]>([]);
+  const [clientId, setClientId] = useState("");
+  const [actor, setActor] = useState("");
+  const [error, setError] = useState("");
+  const [more, setMore] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+
+  const query = (before?: number) => {
+    const q = new URLSearchParams({ limit: String(PAGE) });
+    if (clientId) q.set("client_id", clientId);
+    if (actor) q.set("actor", actor);
+    if (before) q.set("before", String(before));
+    return api<Activity[]>(`/api/platform/activity?${q}`);
+  };
+
+  const reload = () =>
+    query()
+      .then((r) => {
+        setRows(r);
+        setMore(r.length === PAGE);
+        setError("");
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : "โหลดข้อมูลไม่สำเร็จ"))
+      .finally(() => setLoaded(true));
+
+  const loadMore = () =>
+    query(rows[rows.length - 1]?.id)
+      .then((r) => {
+        setRows((prev) => [...prev, ...r]);
+        setMore(r.length === PAGE);
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : "โหลดข้อมูลไม่สำเร็จ"));
+
+  useEffect(() => {
+    api<{ id: string; name: string }[]>("/api/platform/clients")
+      .then(setClients)
+      .catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    reload();
+  }, [clientId, actor]);
+
+  return (
+    <>
+      <h1>ประวัติการดำเนินการ</h1>
+      <p className="lead">ใครทำอะไรเมื่อไร ดูย้อนหลังได้ เป็นหน้าอ่านอย่างเดียว แก้หรือลบไม่ได้ รายการใหม่อยู่บนสุด (เวลาไทย)</p>
+      {error && <p className="error">{error}</p>}
+      <div className="inline">
+        <label>
+          ทีม/ลูกค้า
+          <select value={clientId} onChange={(e) => setClientId(e.target.value)}>
+            <option value="">ทั้งหมด</option>
+            {clients.map((c) => (
+              <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          ผู้ทำ
+          <select value={actor} onChange={(e) => setActor(e.target.value)}>
+            <option value="">ทุกคน</option>
+            {Object.entries(actorLabel).map(([k, v]) => (
+              <option key={k} value={k}>{v}</option>
+            ))}
+          </select>
+        </label>
+        <button onClick={reload}>รีเฟรช</button>
+      </div>
+      <table>
+        <thead><tr><th>เวลา</th><th>ผู้ทำ</th><th>การกระทำ</th><th>รายละเอียด</th><th>ทีม/ลูกค้า</th></tr></thead>
+        <tbody>
+          {loaded && rows.length === 0 && <tr><td colSpan={5} className="empty">ยังไม่มีประวัติ</td></tr>}
+          {rows.map((a) => (
+            <tr key={a.id}>
+              <td>{whenTh(a.at)}</td>
+              <td>{actorLabel[a.actor] ?? a.actor}</td>
+              <td>{describeAction(a)}</td>
+              <td>{describeTarget(a) || "-"}</td>
+              <td>{a.client || "-"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {more && <div className="inline"><button onClick={loadMore}>ดูรายการเก่ากว่านี้</button></div>}
+    </>
+  );
+}

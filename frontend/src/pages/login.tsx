@@ -1,5 +1,6 @@
 import { ReactNode, useEffect, useState } from "react";
 import { api } from "../api";
+import { t } from "../i18n";
 
 type Me = { email: string; role: string };
 
@@ -26,7 +27,7 @@ export function RequireAdmin({ children }: { children: ReactNode }) {
       setMe(await api<Me>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }));
       setPassword("");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "เข้าสู่ระบบไม่สำเร็จ");
+      setError(e instanceof Error ? e.message : t("เข้าสู่ระบบไม่สำเร็จ"));
     } finally {
       setBusy(false);
     }
@@ -37,21 +38,17 @@ export function RequireAdmin({ children }: { children: ReactNode }) {
     setMe(null);
   };
 
-  if (!checked) return <p className="lead">กำลังตรวจสอบการเข้าสู่ระบบ...</p>;
+  if (!checked) return <p className="lead">{t("กำลังตรวจสอบการเข้าสู่ระบบ...")}</p>;
 
   if (!me) {
     return (
       <>
-        <h1>เข้าสู่ระบบส่วนกลาง</h1>
-        <p className="lead">สำหรับทีมผู้ดูแลระบบเท่านั้น</p>
+        <h1>{t("เข้าสู่ระบบส่วนกลาง")}</h1>
+        <p className="lead">{t("สำหรับทีมผู้ดูแลระบบเท่านั้น")}</p>
         <div className="form">
-          <label>
-            อีเมล
-            <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <label>{t("อีเมล")}<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} />
           </label>
-          <label>
-            รหัสผ่าน
-            <input
+          <label>{t("รหัสผ่าน")}<input
               type="password"
               autoComplete="current-password"
               value={password}
@@ -60,9 +57,7 @@ export function RequireAdmin({ children }: { children: ReactNode }) {
             />
           </label>
           {error && <p className="error">{error}</p>}
-          <button className="primary" onClick={login} disabled={busy || !email || !password}>
-            เข้าสู่ระบบ
-          </button>
+          <button className="primary" onClick={login} disabled={busy || !email || !password}>{t("เข้าสู่ระบบ")}</button>
         </div>
       </>
     );
@@ -72,7 +67,7 @@ export function RequireAdmin({ children }: { children: ReactNode }) {
     <>
       <div className="bar">
         <span>{me.email}</span>
-        <button onClick={logout}>ออกจากระบบ</button>
+        <button onClick={logout}>{t("ออกจากระบบ")}</button>
       </div>
       {children}
     </>

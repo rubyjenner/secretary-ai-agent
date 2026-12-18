@@ -1,5 +1,6 @@
 import { ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { t, locale } from "../i18n";
 
 // Date and time picker made of two separate fields, like a phone: a calendar for the date and a
 // clock-style scroll wheel for the time. value/onChange use the same text as
@@ -127,26 +128,26 @@ export function DateTimeField({ label, value, onChange }: { label: string; value
       <div className="dtf-row">
         <button type="button" className="dtf-btn" ref={dateBtn} onClick={() => setOpen(open === "date" ? "" : "date")}>
           <CalendarIcon />
-          {cur ? `${pad(cur.d)}/${pad(cur.mo + 1)}/${cur.y}` : <span className="hint">เลือกวัน</span>}
+          {cur ? `${pad(cur.d)}/${pad(cur.mo + 1)}/${cur.y}` : <span className="hint">{t("เลือกวัน")}</span>}
         </button>
         <button type="button" className="dtf-btn" ref={timeBtn} onClick={() => setOpen(open === "time" ? "" : "time")}>
           <ClockIcon />
-          {cur ? `${pad(cur.h)}:${pad(cur.mi)}` : <span className="hint">เลือกเวลา</span>}
+          {cur ? `${pad(cur.h)}:${pad(cur.mi)}` : <span className="hint">{t("เลือกเวลา")}</span>}
         </button>
         {cur && (
-          <button type="button" className="dtf-clear" onClick={() => onChange("")} aria-label="ล้างค่า" title="ล้างค่า">×</button>
+          <button type="button" className="dtf-clear" onClick={() => onChange("")} aria-label={t("ล้างค่า")} title={t("ล้างค่า")}>×</button>
         )}
       </div>
 
       {open === "date" && dateBtn.current && (
         <Popup anchor={dateBtn.current} onClose={close}>
           <div className="dtf-head">
-            <button type="button" onClick={() => shift(-1)} aria-label="เดือนก่อน">‹</button>
-            <strong>{MONTHS[view.mo]} {view.y}</strong>
-            <button type="button" onClick={() => shift(1)} aria-label="เดือนถัดไป">›</button>
+            <button type="button" onClick={() => shift(-1)} aria-label={t("เดือนก่อน")}>‹</button>
+            <strong>{t(MONTHS[view.mo])} {view.y}</strong>
+            <button type="button" onClick={() => shift(1)} aria-label={t("เดือนถัดไป")}>›</button>
           </div>
           <div className="dtf-grid">
-            {DAYS.map((d) => <span key={d} className="dow">{d}</span>)}
+            {DAYS.map((d) => <span key={d} className="dow">{t(d)}</span>)}
             {cells.map((d, i) =>
               d === null ? <span key={"e" + i} /> : (
                 <button
@@ -164,7 +165,7 @@ export function DateTimeField({ label, value, onChange }: { label: string; value
             )}
           </div>
           <div className="dtf-foot">
-            <button type="button" onClick={() => { setView({ y: today.y, mo: today.mo }); pickDay(today.d); close(); }}>วันนี้</button>
+            <button type="button" onClick={() => { setView({ y: today.y, mo: today.mo }); pickDay(today.d); close(); }}>{t("วันนี้")}</button>
           </div>
         </Popup>
       )}
@@ -173,12 +174,12 @@ export function DateTimeField({ label, value, onChange }: { label: string; value
         <Popup anchor={timeBtn.current} onClose={close}>
           <div className="wheels">
             <div className="band" aria-hidden="true" />
-            <Wheel label="ชั่วโมง" count={24} value={cur?.h ?? 9} onPick={(n) => pickTime(n, cur?.mi ?? 0)} />
+            <Wheel label={t("ชั่วโมง")} count={24} value={cur?.h ?? 9} onPick={(n) => pickTime(n, cur?.mi ?? 0)} />
             <span className="colon">:</span>
-            <Wheel label="นาที" count={60} value={cur?.mi ?? 0} onPick={(n) => pickTime(cur?.h ?? 9, n)} />
+            <Wheel label={t("นาที")} count={60} value={cur?.mi ?? 0} onPick={(n) => pickTime(cur?.h ?? 9, n)} />
           </div>
           <div className="dtf-foot">
-            <button type="button" className="primary" onClick={() => { if (!cur) pickTime(9, 0); close(); }}>ตกลง</button>
+            <button type="button" className="primary" onClick={() => { if (!cur) pickTime(9, 0); close(); }}>{t("ตกลง")}</button>
           </div>
         </Popup>
       )}

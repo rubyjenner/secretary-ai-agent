@@ -76,6 +76,8 @@ func (s *Server) lineWebhook(c *fiber.Ctx) error {
 			return fiber.NewError(fiber.StatusInternalServerError, "client channel without client_id")
 		}
 		go s.handleSecretary(*owner, token, env.Events)
+	case "empinfo":
+		go s.handleEmpInfo(token, env.Events)
 	default:
 		log.Printf("line webhook channel=%s kind=%s events=%d (unknown kind)", channelID, kind, len(env.Events))
 	}

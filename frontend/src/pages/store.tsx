@@ -3,50 +3,51 @@ import QRCode from "qrcode";
 import { api, baht } from "../api";
 import { Icon } from "../icons";
 import { requestSteps, statusLabel } from "../labels";
+import { t } from "../i18n";
 
 type Pkg = { id: string; name: string; description: string; price_satang: number; max_members: number | null };
 type Created = { id: string; request_code: string; status: string; amount_satang: number };
 type Tracked = { name: string; status: string; package: string | null; amount_satang: number; basic_id: string | null; slip_pending?: boolean; payment_status?: string };
 
-const steps = ["เลือกแพ็กเกจ", "กรอกข้อมูล", "ชำระเงิน", "รับ LINE OA เลขา"];
+const stepKeys = ["เลือกแพ็กเกจ", "กรอกข้อมูล", "ชำระเงิน", "รับ LINE OA เลขา"];
 
 // The customer still has to pay (first time, or again after the team rejected a slip).
-const needsPay = (t: Tracked) => t.payment_status === "pending" && ["awaiting_payment", "creating_oa", "ready"].includes(t.status);
+const needsPay = (tr: Tracked) => tr.payment_status === "pending" && ["awaiting_payment", "creating_oa", "ready"].includes(tr.status);
 
 // What the customer should do (or wait for) at each status.
-function nextStep(t: Tracked, code: string): { title: string; body: string; link?: { href: string; label: string } } {
-  switch (t.status) {
+function nextStep(tr: Tracked, code: string): { title: string; body: string; link?: { href: string; label: string } } {
+  switch (tr.status) {
     case "awaiting_payment":
       return {
-        title: "ขั้นต่อไป: ชำระเงิน",
-        body: `ยอดชำระ ${baht(t.amount_satang)} สแกน QR ด้านบนเพื่อจ่าย (ถ้ายังไม่เห็น QR ช่องทางชำระเงินกำลังเตรียม จะแจ้งใน LINE ที่คุณส่งรหัส ${code} ไว้)`,
+        title: t("ขั้นต่อไป: ชำระเงิน"),
+        body: t("ยอดชำระ {0} สแกน QR ด้านบนเพื่อจ่าย (ถ้ายังไม่เห็น QR ช่องทางชำระเงินกำลังเตรียม จะแจ้งใน LINE ที่คุณส่งรหัส {1} ไว้)", baht(tr.amount_satang), code),
       };
     case "paid":
     case "creating_oa":
-      if (t.payment_status === "pending") {
+      if (tr.payment_status === "pending") {
         return {
-          title: "สลิปยังไม่ผ่านการตรวจสอบ กรุณาส่งสลิปใหม่",
-          body: "ทีมงานตรวจสลิปแล้วยังไม่ตรงกับยอดหรือบัญชี ตรวจสอบแล้วแนบสลิปใหม่ด้านบน ทีมงานตั้งค่า LINE OA ให้ต่อไปได้ระหว่างนี้",
+          title: t("สลิปยังไม่ผ่านการตรวจสอบ กรุณาส่งสลิปใหม่"),
+          body: t("ทีมงานตรวจสลิปแล้วยังไม่ตรงกับยอดหรือบัญชี ตรวจสอบแล้วแนบสลิปใหม่ด้านบน ทีมงานตั้งค่า LINE OA ให้ต่อไปได้ระหว่างนี้"),
         };
       }
       return {
-        title: "ขั้นต่อไป: รอทีมงานสร้าง LINE OA เลขาให้",
+        title: t("ขั้นต่อไป: รอทีมงานสร้าง LINE OA เลขาให้"),
         body:
-          t.payment_status === "verifying"
-            ? "ได้รับสลิปแล้ว ทีมงานกำลังตรวจสอบยอดและตั้งค่า LINE OA เลขาของคุณไปพร้อมกัน เสร็จแล้วจะแจ้งใน LINE ที่คุณส่งรหัสคำขอไว้ ไม่ต้องทำอะไรเพิ่ม"
-            : "ได้รับการชำระเงินแล้ว ทีมงานกำลังตั้งค่า LINE OA เลขาของคุณ เสร็จแล้วจะแจ้งใน LINE ที่คุณส่งรหัสคำขอไว้ ไม่ต้องทำอะไรเพิ่ม",
+          tr.payment_status === "verifying"
+            ? t("ได้รับสลิปแล้ว ทีมงานกำลังตรวจสอบยอดและตั้งค่า LINE OA เลขาของคุณไปพร้อมกัน เสร็จแล้วจะแจ้งใน LINE ที่คุณส่งรหัสคำขอไว้ ไม่ต้องทำอะไรเพิ่ม")
+            : t("ได้รับการชำระเงินแล้ว ทีมงานกำลังตั้งค่า LINE OA เลขาของคุณ เสร็จแล้วจะแจ้งใน LINE ที่คุณส่งรหัสคำขอไว้ ไม่ต้องทำอะไรเพิ่ม"),
       };
     case "ready":
       return {
-        title: "LINE OA เลขาของคุณพร้อมแล้ว",
+        title: t("LINE OA เลขาของคุณพร้อมแล้ว"),
         body:
-          t.payment_status === "pending"
-            ? "LINE OA พร้อมใช้งานแล้ว แต่สลิปของคุณยังไม่ผ่านการตรวจสอบ กรุณาส่งสลิปใหม่ด้านบน"
-            : "เพิ่มเพื่อน LINE OA เลขาของคุณแล้วเริ่มใช้งานได้เลย",
-        link: t.basic_id ? { href: `https://line.me/R/ti/p/${t.basic_id}`, label: `เพิ่มเพื่อน ${t.basic_id}` } : undefined,
+          tr.payment_status === "pending"
+            ? t("LINE OA พร้อมใช้งานแล้ว แต่สลิปของคุณยังไม่ผ่านการตรวจสอบ กรุณาส่งสลิปใหม่ด้านบน")
+            : t("เพิ่มเพื่อน LINE OA เลขาของคุณแล้วเริ่มใช้งานได้เลย"),
+        link: tr.basic_id ? { href: `https://line.me/R/ti/p/${tr.basic_id}`, label: t("เพิ่มเพื่อน {0}", tr.basic_id) } : undefined,
       };
     default:
-      return { title: "รับเรื่องแล้ว", body: "ทีมงานได้รับคำขอของคุณแล้ว" };
+      return { title: t("รับเรื่องแล้ว"), body: t("ทีมงานได้รับคำขอของคุณแล้ว") };
   }
 }
 
@@ -68,11 +69,11 @@ function PayQR({ code, amount }: { code: string; amount: number }) {
   if (unavailable) return null;
   return (
     <div className="payqr">
-      {img ? <img src={img} alt={`QR PromptPay ยอด ${baht(amount)}`} width={280} height={280} /> : <p className="hint">กำลังสร้าง QR...</p>}
+      {img ? <img src={img} alt={t("QR PromptPay ยอด {0}", baht(amount))} width={280} height={280} /> : <p className="hint">{t("กำลังสร้าง QR...")}</p>}
       <div>
-        <strong>สแกนจ่ายด้วยแอปธนาคาร</strong>
-        <p>ยอด {baht(amount)} (ยอดถูกใส่ใน QR แล้ว ไม่ต้องกรอกเอง)</p>
-        <p className="hint">โอนเสร็จแล้วแนบสลิปด้านล่าง ทีมงานจะตรวจสอบและยืนยัน ระบบจะอัปเดตสถานะและแจ้งใน LINE ให้</p>
+        <strong>{t("สแกนจ่ายด้วยแอปธนาคาร")}</strong>
+        <p>{t("ยอด")}{" "}{baht(amount)}{" "}{t("(ยอดถูกใส่ใน QR แล้ว ไม่ต้องกรอกเอง)")}</p>
+        <p className="hint">{t("โอนเสร็จแล้วแนบสลิปด้านล่าง ทีมงานจะตรวจสอบและยืนยัน ระบบจะอัปเดตสถานะและแจ้งใน LINE ให้")}</p>
       </div>
     </div>
   );
@@ -87,7 +88,7 @@ async function shrinkImage(file: File): Promise<Blob> {
   canvas.height = Math.round(bmp.height * scale);
   canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
   return new Promise((resolve, reject) =>
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("แปลงรูปไม่สำเร็จ"))), "image/jpeg", 0.85),
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error(t("แปลงรูปไม่สำเร็จ")))), "image/jpeg", 0.85),
   );
 }
 
@@ -106,11 +107,11 @@ function SlipUpload({ code, pending, onSent }: { code: string; pending: boolean;
       const form = new FormData();
       form.append("slip", blob, "slip.jpg");
       const res = await fetch(`/api/public/requests/${code}/slip`, { method: "POST", body: form, credentials: "same-origin" });
-      if (!res.ok) throw new Error((await res.text()) || "ส่งสลิปไม่สำเร็จ");
+      if (!res.ok) throw new Error((await res.text()) || t("ส่งสลิปไม่สำเร็จ"));
       setSent(true);
       onSent();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "ส่งสลิปไม่สำเร็จ");
+      setError(e instanceof Error ? e.message : t("ส่งสลิปไม่สำเร็จ"));
     } finally {
       setBusy(false);
     }
@@ -118,10 +119,10 @@ function SlipUpload({ code, pending, onSent }: { code: string; pending: boolean;
 
   return (
     <div className="slip">
-      <strong>โอนแล้ว? แนบสลิปที่นี่</strong>
-      {(pending || sent) && <p className="hint">ส่งสลิปแล้ว รอทีมงานตรวจสอบและยืนยัน เสร็จแล้วจะแจ้งใน LINE ส่งสลิปใหม่ได้ถ้าส่งผิด</p>}
+      <strong>{t("โอนแล้ว? แนบสลิปที่นี่")}</strong>
+      {(pending || sent) && <p className="hint">{t("ส่งสลิปแล้ว รอทีมงานตรวจสอบและยืนยัน เสร็จแล้วจะแจ้งใน LINE ส่งสลิปใหม่ได้ถ้าส่งผิด")}</p>}
       <input type="file" accept="image/jpeg,image/png,image/*" disabled={busy} onChange={(e) => pick(e.target.files?.[0])} />
-      {busy && <p className="hint">กำลังส่ง...</p>}
+      {busy && <p className="hint">{t("กำลังส่ง...")}</p>}
       {error && <p className="error">{error}</p>}
     </div>
   );
@@ -134,7 +135,7 @@ function Progress({ status }: { status: string }) {
       {requestSteps.map((s, i) => (
         <li key={s.key} className={i < idx ? "done" : i === idx ? "current" : ""}>
           <span className="dot">{i < idx ? <Icon name="check" size={14} /> : i + 1}</span>
-          <span>{s.label}</span>
+          <span>{t(s.label)}</span>
         </li>
       ))}
     </ol>
@@ -187,7 +188,7 @@ export function Store() {
         // keep the package the customer picked earlier if it still exists
         if (p.length > 0 && !p.some((x) => x.id === pkgId)) setPkgId(p[0].id);
       })
-      .catch(() => setLoadError("เชื่อมต่อ backend ไม่ได้ ตรวจสอบว่า docker compose รันอยู่"));
+      .catch(() => setLoadError(t("เชื่อมต่อ backend ไม่ได้ ตรวจสอบว่า docker compose รันอยู่")));
   }, []);
 
   const track = async (c: string) => {
@@ -196,7 +197,7 @@ export function Store() {
       setTracked(await api<Tracked>(`/api/public/requests/${c.trim().toUpperCase()}`));
     } catch {
       setTracked(null);
-      setTrackError("ไม่พบรหัสคำขอนี้");
+      setTrackError(t("ไม่พบรหัสคำขอนี้"));
     }
   };
 
@@ -231,7 +232,7 @@ export function Store() {
       setCode(res.request_code);
       await track(res.request_code);
     } catch (e) {
-      setSubmitError(e instanceof Error ? e.message : "ส่งคำขอไม่สำเร็จ");
+      setSubmitError(e instanceof Error ? e.message : t("ส่งคำขอไม่สำเร็จ"));
     }
   };
 
@@ -248,12 +249,12 @@ export function Store() {
   return (
     <div className="store">
       <div className="hero">
-        <h1>ขอใช้บริการเลขา AI</h1>
-        <p className="lead">เลือกแพ็กเกจ กรอกข้อมูล ชำระเงิน แล้วรับ LINE OA เลขาเป็นของทีมคุณเอง</p>
+        <h1>{t("ขอใช้บริการเลขา AI")}</h1>
+        <p className="lead">{t("เลือกแพ็กเกจ กรอกข้อมูล ชำระเงิน แล้วรับ LINE OA เลขาเป็นของทีมคุณเอง")}</p>
         <ol className="steps">
-          {steps.map((label, i) => (
+          {stepKeys.map((label, i) => (
             <li key={label} className={i < stepIdx ? "done" : i === stepIdx ? "current" : ""}>
-              {label}
+              {t(label)}
             </li>
           ))}
         </ol>
@@ -263,58 +264,58 @@ export function Store() {
 
       {!created && (
         <>
-          <h2>1. เลือกแพ็กเกจ</h2>
+          <h2>{t("1. เลือกแพ็กเกจ")}</h2>
           <div className="packages">
             {packages.map((p) => (
               <label key={p.id} className={`pkg ${p.id === pkgId ? "on" : ""}`}>
                 <input type="radio" name="pkg" checked={p.id === pkgId} onChange={() => setPkgId(p.id)} />
                 <strong>{p.name}</strong>
                 <span className="price">{baht(p.price_satang)}</span>
-                <small>{p.max_members ? `สูงสุด ${p.max_members} คน` : "ไม่จำกัดจำนวนคน"}</small>
+                <small>{p.max_members ? t("สูงสุด {0} คน", p.max_members) : t("ไม่จำกัดจำนวนคน")}</small>
                 <small>{p.description}</small>
               </label>
             ))}
           </div>
 
-          <h2>2. กรอกข้อมูล</h2>
+          <h2>{t("2. กรอกข้อมูล")}</h2>
           <div className="form wide">
             <div className="grid2">
-              <label>ชื่อทีมหรือธุรกิจ<input value={name} onChange={(e) => setName(e.target.value)} /></label>
-              <label>ชื่อผู้ขอใช้บริการ<input value={ownerName} onChange={(e) => setOwnerName(e.target.value)} /></label>
-              <label>อีเมล<input type="email" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} /></label>
-              <label>จำนวนสมาชิกโดยประมาณ<input type="number" min={1} value={members} onChange={(e) => setMembers(e.target.value)} /></label>
+              <label>{t("ชื่อทีมหรือธุรกิจ")}<input value={name} onChange={(e) => setName(e.target.value)} /></label>
+              <label>{t("ชื่อผู้ขอใช้บริการ")}<input value={ownerName} onChange={(e) => setOwnerName(e.target.value)} /></label>
+              <label>{t("อีเมล")}<input type="email" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} /></label>
+              <label>{t("จำนวนสมาชิกโดยประมาณ")}<input type="number" min={1} value={members} onChange={(e) => setMembers(e.target.value)} /></label>
             </div>
             <label className="check">
               <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-              <span>ยินยอมให้เก็บและใช้ข้อมูลตามนโยบายความเป็นส่วนตัว (PDPA) <small className="hint">ข้อความร่าง รอฝ่ายที่ดูแลยืนยัน</small></span>
+              <span>{t("ยินยอมให้เก็บและใช้ข้อมูลตามนโยบายความเป็นส่วนตัว (PDPA)")}{" "}<small className="hint">{t("ข้อความร่าง รอฝ่ายที่ดูแลยืนยัน")}</small></span>
             </label>
             {submitError && <p className="error">{submitError}</p>}
-            <button className="primary" onClick={submit} disabled={!consent || !pkgId}>ส่งคำขอ</button>
+            <button className="primary" onClick={submit} disabled={!consent || !pkgId}>{t("ส่งคำขอ")}</button>
           </div>
         </>
       )}
 
       {created && (
         <div className="card">
-          <h2>3. ชำระเงิน</h2>
-          <p className="hint">รหัสคำขอของคุณ (เก็บไว้ติดตามสถานะ)</p>
+          <h2>{t("3. ชำระเงิน")}</h2>
+          <p className="hint">{t("รหัสคำขอของคุณ (เก็บไว้ติดตามสถานะ)")}</p>
           <p className="code">{created.request_code}</p>
-          <p>ยอดชำระ {baht(created.amount_satang)} · ส่งรหัสนี้ใน LINE OA ตัวแรกเพื่อติดตามสถานะได้เลย</p>
+          <p>{t("ยอดชำระ")}{" "}{baht(created.amount_satang)}{" "}{t("· ส่งรหัสนี้ใน LINE OA ตัวแรกเพื่อติดตามสถานะได้เลย")}</p>
           {tracked && needsPay(tracked) && <PayQR code={created.request_code} amount={created.amount_satang} />}
           {tracked && (needsPay(tracked) || tracked.payment_status === "verifying") && (
             <SlipUpload code={created.request_code} pending={!!tracked.slip_pending} onSent={() => track(created.request_code)} />
           )}
           {tracked?.status === "awaiting_payment" && (
-            <button onClick={simulatePay}>จำลองชำระเงิน (ใช้ตอนพัฒนาเท่านั้น)</button>
+            <button onClick={simulatePay}>{t("จำลองชำระเงิน (ใช้ตอนพัฒนาเท่านั้น)")}</button>
           )}
         </div>
       )}
 
-      <h2>ติดตามสถานะ</h2>
+      <h2>{t("ติดตามสถานะ")}</h2>
       <div className="card">
         <div className="inline">
-          <input placeholder="รหัสคำขอ 6 ตัวอักษร" value={code} maxLength={6} onChange={(e) => setCode(e.target.value)} />
-          <button className="primary" onClick={() => track(code)} disabled={code.trim().length !== 6}>ตรวจสถานะ</button>
+          <input placeholder={t("รหัสคำขอ 6 ตัวอักษร")} value={code} maxLength={6} onChange={(e) => setCode(e.target.value)} />
+          <button className="primary" onClick={() => track(code)} disabled={code.trim().length !== 6}>{t("ตรวจสถานะ")}</button>
         </div>
         {trackError && <p className="error">{trackError}</p>}
         {tracked && (

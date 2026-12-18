@@ -4,3 +4,5 @@ dist
 # database dumps (contain customer data and encrypted LINE credentials)
 backup*.sql
 *.dump
+backend/body.json
+*.patch

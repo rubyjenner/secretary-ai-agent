@@ -60,6 +60,15 @@ func Image(imageURL string) Message {
 	return Message{"type": "image", "originalContentUrl": imageURL, "previewImageUrl": imageURL}
 }
 
+// Flex is a Flex Message (a designed card). altText is what a notification or an old LINE app shows.
+func Flex(altText string, contents map[string]any) Message {
+	alt := []rune(altText)
+	if len(alt) > 400 {
+		alt = alt[:400]
+	}
+	return Message{"type": "flex", "altText": string(alt), "contents": contents}
+}
+
 // Reply answers an event with any kind of message. Replies do not count toward the monthly quota.
 func Reply(ctx context.Context, accessToken, replyToken string, msgs ...Message) error {
 	if len(msgs) == 0 {

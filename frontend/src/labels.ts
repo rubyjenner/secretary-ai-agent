@@ -1,3 +1,5 @@
+import { t } from "./i18n";
+
 export type RequestStatus = "received" | "awaiting_payment" | "paid" | "creating_oa" | "ready";
 
 export const requestSteps: { key: RequestStatus; label: string }[] = [
@@ -8,4 +10,4 @@ export const requestSteps: { key: RequestStatus; label: string }[] = [
   { key: "ready", label: "พร้อมใช้งาน" },
 ];
 
-export const statusLabel = (s: string) => requestSteps.find((x) => x.key === s)?.label ?? s;
+export const statusLabel = (s: string) => t(requestSteps.find((x) => x.key === s)?.label ?? s);

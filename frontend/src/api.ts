@@ -1,3 +1,5 @@
+import { t, locale } from "./i18n";
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -19,4 +21,4 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
-export const baht = (satang: number) => `${(satang / 100).toLocaleString("th-TH")} บาท`;
+export const baht = (satang: number) => `${(satang / 100).toLocaleString(locale())} ${t("บาท")}`;
