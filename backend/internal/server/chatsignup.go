@@ -78,7 +78,7 @@ func textMessages(texts ...string) []linebot.Message {
 func (s *Server) storefrontMessages(ctx context.Context, userID, text string) []linebot.Message {
 	if st := s.signupLoad(ctx, userID); st != nil {
 		switch {
-		case text == "ยกเลิก":
+		case isCancel(text):
 			s.signupClear(ctx, userID)
 			return textMessages(msgSignupCancelled)
 		case text == "ขอใช้บริการ" || text == "เริ่มคำขอใหม่":
@@ -92,15 +92,87 @@ func (s *Server) storefrontMessages(ctx context.Context, userID, text string) []
 	switch text {
 	case "ขอใช้บริการ":
 		s.clearMode(ctx, userID)
-		return s.signupStart(ctx, userID, false)
+		return s.signupStart(ctx, userID, false, -1)
 	case "เริ่มคำขอใหม่":
 		s.clearMode(ctx, userID)
-		return s.signupStart(ctx, userID, true)
+		return s.signupStart(ctx, userID, true, -1)
 	case "ชำระเงิน":
 		s.clearMode(ctx, userID)
 		return s.paymentMessages(ctx, userID)
 	}
-	return textMessages(s.storefrontReply(ctx, userID, text)...)
+	// Ordinary wording ("ราคาเท่าไหร่", "อยากสมัคร", "โอนแล้วค่ะ"). While a case with the team is open or
+	// contact mode is on, free text belongs to that conversation (storefrontReply handles it).
+	if !exactMenus[text] && !codeRe.MatchString(strings.ToUpper(text)) {
+		if _, open := s.openCase(ctx, userID); !open && !s.inContactMode(ctx, userID) {
+			if msgs := s.storeIntentMessages(ctx, userID, text); msgs != nil {
+				return msgs
+			}
+		}
+	}
+	replies := s.storefrontReply(ctx, userID, text)
+	if len(replies) == 1 && replies[0] == msgFallback {
+		return []linebot.Message{linebot.TextQuick(msgFallback, storeQuick...)}
+	}
+	return textMessages(replies...)
+}
+
+var storeQuick = []linebot.QuickReply{
+	{Label: "ข้อมูลบริการ", Text: "ข้อมูลบริการ"},
+	{Label: "แพ็กเกจและราคา", Text: "แพ็กเกจและค่าบริการ"},
+	{Label: "ขอใช้บริการ", Text: "ขอใช้บริการ"},
+	{Label: "ชำระเงิน", Text: "ชำระเงิน"},
+	{Label: "สถานะของฉัน", Text: "สถานะและบริการของฉัน"},
+	{Label: "ติดต่อทีมงาน", Text: "ติดต่อทีมงาน"},
+}
+
+const (
+	msgStoreThanks  = "ยินดีค่ะ ถ้ามีอะไรให้ช่วยอีก ถามได้เลยนะคะ"
+	msgStoreDecline = "ได้ค่ะ ไม่เป็นไรเลย ถ้าสนใจภายหลังพิมพ์ ขอใช้บริการ ได้ทุกเมื่อ หรือกด ติดต่อทีมงาน ถ้ามีคำถามค่ะ"
+)
+
+// storeIntentMessages answers everyday wording (see storeintent.go). nil = not understood.
+func (s *Server) storeIntentMessages(ctx context.Context, userID, text string) []linebot.Message {
+	var names []string
+	pkgs, err := s.signupPackages(ctx)
+	if err != nil {
+		log.Printf("store intent packages: %v", err)
+	}
+	for _, p := range pkgs {
+		names = append(names, p.Name)
+	}
+	in, pick := detectStoreIntent(text, names)
+	switch in {
+	case storeGreeting, storeMenu:
+		return []linebot.Message{linebot.TextQuick(msgGreeting, storeQuick...)}
+	case storeThanks:
+		return []linebot.Message{linebot.TextQuick(msgStoreThanks, storeQuick...)}
+	case storeDecline:
+		return []linebot.Message{linebot.TextQuick(msgStoreDecline, storeQuick...)}
+	case storeInfo:
+		return []linebot.Message{linebot.TextQuick(msgInfo,
+			linebot.QuickReply{Label: "ขอใช้บริการ", Text: "ขอใช้บริการ"},
+			linebot.QuickReply{Label: "แพ็กเกจและราคา", Text: "แพ็กเกจและค่าบริการ"},
+			linebot.QuickReply{Label: "ติดต่อทีมงาน", Text: "ติดต่อทีมงาน"})}
+	case storePackages:
+		return []linebot.Message{linebot.TextQuick(strings.Join(s.packagesText(ctx), "\n"),
+			linebot.QuickReply{Label: "ขอใช้บริการ", Text: "ขอใช้บริการ"},
+			linebot.QuickReply{Label: "ติดต่อทีมงาน", Text: "ติดต่อทีมงาน"})}
+	case storeSignup:
+		s.clearMode(ctx, userID)
+		return s.signupStart(ctx, userID, false, pick)
+	case storePayment:
+		s.clearMode(ctx, userID)
+		return s.paymentMessages(ctx, userID)
+	case storePaidClaim:
+		s.clearMode(ctx, userID)
+		return textMessages(s.paymentClaimed(ctx, userID)...)
+	case storeStatus:
+		s.clearMode(ctx, userID)
+		return textMessages(s.statusText(ctx, userID)...)
+	case storeContact:
+		return textMessages(s.startContact(ctx, userID)...)
+	}
+	return nil
 }
 
 func (s *Server) signupLoad(ctx context.Context, userID string) *signupState {
@@ -151,7 +223,8 @@ func packageQuickReplies(pkgs []signupPackage) []linebot.QuickReply {
 	return append(items, linebot.QuickReply{Label: "ยกเลิก", Text: "ยกเลิก"})
 }
 
-func (s *Server) signupStart(ctx context.Context, userID string, force bool) []linebot.Message {
+// pick >= 0 is the index of a package the customer already named ("เลือก starter"): skip the list.
+func (s *Server) signupStart(ctx context.Context, userID string, force bool, pick int) []linebot.Message {
 	if !force {
 		var name string
 		err := s.db.QueryRow(ctx,
@@ -175,6 +248,17 @@ func (s *Server) signupStart(ctx context.Context, userID string, force bool) []l
 	}
 	if _, err := s.db.Exec(ctx, `DELETE FROM signup_sessions WHERE updated_at < now() - interval '24 hours'`); err != nil {
 		log.Printf("signup cleanup: %v", err)
+	}
+	if pick >= 0 && pick < len(pkgs) {
+		if _, err := s.db.Exec(ctx,
+			`INSERT INTO signup_sessions (line_user_id, step, package_id) VALUES ($1, 'name', $2)
+			 ON CONFLICT (line_user_id) DO UPDATE
+			   SET step = 'name', package_id = $2, name = '', owner_name = '', owner_email = '',
+			       expected_members = 1, updated_at = now()`, userID, pkgs[pick].ID); err != nil {
+			log.Printf("signup start (picked): %v", err)
+			return textMessages(msgTryAgain)
+		}
+		return textMessages(fmt.Sprintf(msgSignupAskName, pkgs[pick].Name))
 	}
 	if _, err := s.db.Exec(ctx,
 		`INSERT INTO signup_sessions (line_user_id, step) VALUES ($1, 'package')
@@ -228,6 +312,10 @@ func (s *Server) signupStep(ctx context.Context, userID string, st *signupState,
 		}
 		i := pickPackage(text, names)
 		if i < 0 {
+			if in, _ := detectStoreIntent(text, names); in == storePackages || in == storeInfo {
+				return []linebot.Message{linebot.Text(strings.Join(s.packagesText(ctx), "\n")),
+					linebot.TextQuick("เลือกแพ็กเกจที่ต้องการ พิมพ์หมายเลขหรือชื่อ หรือกดปุ่มด้านล่างได้เลยค่ะ", packageQuickReplies(pkgs)...)}
+			}
 			return []linebot.Message{linebot.TextQuick(fmt.Sprintf(msgSignupBadPkg, len(pkgs)), packageQuickReplies(pkgs)...)}
 		}
 		if !s.signupAdvance(ctx, userID, "package_id", pkgs[i].ID, "name") {
@@ -235,7 +323,7 @@ func (s *Server) signupStep(ctx context.Context, userID string, st *signupState,
 		}
 		return textMessages(fmt.Sprintf(msgSignupAskName, pkgs[i].Name))
 	case "name":
-		v, ok := cleanShortText(text)
+		v, ok := cleanShortText(stripLead(text))
 		if !ok {
 			return textMessages(msgSignupBadText)
 		}
@@ -244,7 +332,7 @@ func (s *Server) signupStep(ctx context.Context, userID string, st *signupState,
 		}
 		return textMessages(msgSignupAskOwner)
 	case "owner_name":
-		v, ok := cleanShortText(text)
+		v, ok := cleanShortText(stripLead(text))
 		if !ok {
 			return textMessages(msgSignupBadText)
 		}
@@ -253,8 +341,8 @@ func (s *Server) signupStep(ctx context.Context, userID string, st *signupState,
 		}
 		return textMessages(msgSignupAskEmail)
 	case "email":
-		v := strings.TrimSpace(text)
-		if len(v) > 200 || !emailRe.MatchString(v) {
+		v := extractEmail(text)
+		if v == "" || len(v) > 200 || !emailRe.MatchString(v) {
 			return textMessages(msgSignupBadEmail)
 		}
 		if !s.signupAdvance(ctx, userID, "owner_email", v, "members") {
@@ -396,6 +484,14 @@ func (s *Server) storefrontSlip(ctx context.Context, token, userID, messageID st
 // ---- small pure helpers (unit tested) ----
 
 // pickPackage returns the index chosen by a number (1-based) or by name, or -1.
+// cleanShortText trims a free-text answer and accepts 1-100 characters.
+func cleanShortText(text string) (string, bool) {
+	v := strings.TrimSpace(text)
+	n := len([]rune(v))
+	return v, n >= 1 && n <= 100
+}
+
+// pickPackage understands "1", "team", "เลือก starter", "เอาข้อ 2", "แพ็กเกจ business ค่ะ".
 func pickPackage(text string, names []string) int {
 	t := strings.TrimSpace(text)
 	if n, err := strconv.Atoi(t); err == nil {
@@ -404,34 +500,24 @@ func pickPackage(text string, names []string) int {
 		}
 		return -1
 	}
-	lower := strings.ToLower(t)
-	for i, n := range names {
-		if strings.ToLower(n) == lower {
-			return i
-		}
+	idx, named := findPackageMention(normalizeFree(text), names)
+	if named == 1 {
+		return idx
+	}
+	if named > 1 || strings.Contains(text, "คน") {
+		return -1
+	}
+	if n, ok := oneNumber(text); ok && n >= 1 && n <= len(names) {
+		return n - 1
 	}
 	return -1
 }
 
+// parseMembers accepts "10", "10 คน", "ประมาณ 20 คนค่ะ".
 func parseMembers(text string) (int, bool) {
-	n, err := strconv.Atoi(strings.TrimSpace(text))
-	if err != nil || n < 1 || n > 10000 {
+	n, ok := oneNumber(text)
+	if !ok || n < 1 || n > 10000 {
 		return 0, false
 	}
 	return n, true
-}
-
-func isConsent(text string) bool {
-	switch strings.ToLower(strings.TrimSpace(text)) {
-	case "ยินยอม", "ยอมรับ", "ตกลง":
-		return true
-	}
-	return false
-}
-
-// cleanShortText trims a free-text answer and accepts 1-100 characters.
-func cleanShortText(text string) (string, bool) {
-	v := strings.TrimSpace(text)
-	n := len([]rune(v))
-	return v, n >= 1 && n <= 100
 }
