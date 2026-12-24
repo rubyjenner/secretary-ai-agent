@@ -2,6 +2,7 @@ import { DateTimeField } from "./datetime";
 import { Fragment, ReactNode, useEffect, useState } from "react";
 import { api } from "../api";
 import { menus } from "../mock";
+import { Help } from "../Help";
 
 type Me = { name: string; role: string };
 
@@ -448,10 +449,10 @@ export function DocumentsPage() {
   return (
     <>
       <h1>คลังเอกสาร</h1>
-      <p className="lead">
+      <Help>
         เอกสารที่สมาชิกเปิดดูได้จากเมนู Documents ใน LINE เลขา ดึงเอกสารมาตรฐานจากคลังกลางได้ หรือเพิ่มลิงก์ของทีมเอง
         (เช่น Google Drive) และเอาออกจากคลังของทีมได้ตลอด
-      </p>
+      </Help>
       {mine.error && <p className="todo">{mine.error}</p>}
       {actionError && <p className="error">{actionError}</p>}
 
@@ -574,7 +575,7 @@ export function ApplicationsPage() {
  const { rows, error, loaded, load } = useList<Application>("/api/client/applications");
  const [notes,setNotes] = useState<Record<string,string>>({}); const [saving,setSaving] = useState(""); const [actionError,setActionError] = useState("");
  const update = async (a:Application,status:string) => { setSaving(a.id);setActionError("");try{await api(`/api/client/applications/${a.id}`,{method:"PUT",body:JSON.stringify({status,note:notes[a.id] ?? a.note})});load();}catch(e){setActionError(e instanceof Error?e.message:"อัปเดตไม่สำเร็จ");}finally{setSaving("");} };
- return <><h1>ใบสมัคร (Application)</h1><p className="lead">สมาชิกยื่นสมัครผ่าน LINE OA เลขาได้ หัวหน้าทีมตรวจสอบและอัปเดตสถานะที่หน้านี้</p>
+ return <><h1>ใบสมัคร (Application)</h1><Help>สมาชิกยื่นสมัครผ่าน LINE OA เลขาได้ หัวหน้าทีมตรวจสอบและอัปเดตสถานะที่หน้านี้</Help>
  {error && <p className="todo">{error}</p>}{actionError && <p className="error">{actionError}</p>}
  <div className="action"><strong>ประเภทใบสมัคร</strong><p>สมัครสอบตัวแทน · FA Prime · FA Standard · สมัครเรียน IC license · สมัครสอบ IC license</p><span className="hint">สถานะ: รับเรื่อง → กำลังตรวจ → ผ่าน / ไม่ผ่าน</span></div>
  <table><thead><tr><th>ผู้สมัคร</th><th>ประเภท</th><th>วันที่ยื่น</th><th>สถานะ</th><th>หมายเหตุ / อัปเดต</th></tr></thead><tbody>
@@ -592,7 +593,7 @@ export function AppointmentsPage() {
  const [openId,setOpenId]=useState<string|null>(null);const [people,setPeople]=useState<{name:string;created_at:string}[]>([]);
  const toggleNames=async(a:Appointment)=>{if(openId===a.id){setOpenId(null);return;}try{const r=await api<{name:string;created_at:string}[]>(`/api/client/appointments/${a.id}/rsvps`);setPeople(r);setOpenId(a.id);}catch(e){setFormError(e instanceof Error?e.message:"โหลดรายชื่อไม่สำเร็จ");}};
  const remove=async(a:Appointment)=>{if(!window.confirm(`ลบรายการ ${a.title} และการลงทะเบียนทั้งหมด?`))return;try{await api(`/api/client/appointments/${a.id}`,{method:"DELETE"});load();}catch(e){setFormError(e instanceof Error?e.message:"ลบไม่สำเร็จ");}};
- return <><h1>นัดหมาย (Appointment)</h1><p className="lead">สร้างช่วงเวลานัดกับหัวหน้าให้สมาชิกจอง หรือสร้าง Event นัดรวมทีม/นัดสอบ/นัดประชุมให้สมาชิกลงทะเบียน</p>
+ return <><h1>นัดหมาย (Appointment)</h1><Help>สร้างช่วงเวลานัดกับหัวหน้าให้สมาชิกจอง หรือสร้าง Event นัดรวมทีม/นัดสอบ/นัดประชุมให้สมาชิกลงทะเบียน</Help>
  {error&&<p className="todo">{error}</p>}{formError&&<p className="error">{formError}</p>}
  <div className="inline"><button className="primary" onClick={()=>setAdding(!adding)}>+ สร้างนัดหมาย / Event</button></div>
  {adding&&<div className="form"><strong>สร้างรายการใหม่</strong>

@@ -29,7 +29,7 @@ function note(c: AudioContext, freq: number, start: number, length: number) {
     const gain = c.createGain();
     osc.type = "sine";
     osc.frequency.value = freq * mult;
-    const peak = 0.22 / (i + 1);
+    const peak = 0.55 / (i + 1);
     gain.gain.setValueAtTime(0.0001, start);
     gain.gain.exponentialRampToValueAtTime(peak, start + 0.01);
     gain.gain.exponentialRampToValueAtTime(0.0001, start + length / (i + 1));
@@ -46,8 +46,10 @@ export function ring() {
     ctx = ctx ?? new Ctor();
     if (ctx.state === "suspended") void ctx.resume();
     const t = ctx.currentTime + 0.02;
+    // three strokes, so it is hard to miss from the next room
     note(ctx, 880, t, 1.2);
-    note(ctx, 1318.5, t + 0.28, 1.6);
+    note(ctx, 1318.5, t + 0.3, 1.2);
+    note(ctx, 1760, t + 0.6, 1.8);
   } catch {
     /* no sound available: stay silent */
   }

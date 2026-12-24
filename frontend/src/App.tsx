@@ -121,10 +121,11 @@ function useBell(badges: Record<string, number>, active: boolean) {
       last.current = null;
       return;
     }
+    if (Object.keys(badges).length === 0) return; // nobody logged in yet / first load not finished
     const prev = last.current;
     last.current = badges;
     if (!prev || !bellEnabled()) return;
-    const grew = ["verifying", "requests", "support"].some((k) => (badges[k] ?? 0) > (prev[k] ?? 0));
+    const grew = ["verifying", "requests", "support", "employees"].some((k) => (badges[k] ?? 0) > (prev[k] ?? 0));
     if (grew) ring();
   }, [badges, active]);
 }
@@ -140,7 +141,7 @@ export default function App() {
   const group = groups.find((g) => g.items.some((i) => i.key === page)) ?? groups[0];
   const item = group.items.find((i) => i.key === page)!;
   const Page = pages[page];
-  useBell(badges, group.key === "platform");
+  useBell(badges, true); // badges stay empty when nobody is logged in, so this is silent for customers
   const todo = (badges.verifying ?? 0) + (badges.requests ?? 0) + (badges.support ?? 0);
   useEffect(() => {
     document.title = group.key === "platform" && todo > 0 ? `(${todo}) Secretary AI Agent` : "Secretary AI Agent";
@@ -182,7 +183,7 @@ export default function App() {
             {group.title} <i>›</i> <strong>{item.label}</strong>
           </span>
           <div className="tools">
-            {group.key === "platform" && (
+            {(
               <button
                 type="button"
                 className={`iconbtn ${bell ? "" : "off"}`}
@@ -192,7 +193,7 @@ export default function App() {
                   setBell(next);
                   setBellEnabled(next);
                 }}
-                title={bell ? "เสียงแจ้งเตือน: เปิด (กดเพื่อปิด)" : "เสียงแจ้งเตือน: ปิด (กดเพื่อเปิด)"}
+                title={bell ? "เสียงแจ้งเตือน: เปิด (กดเพื่อปิด)" : "เสียงแจ้งเตือน: ปิด (กดเพื่อเปิด และลองฟังเสียง)"}
                 aria-label="เสียงกระดิ่งเมื่อมีสลิปใหม่ คำขอใหม่ หรือข้อความถึงทีมงาน"
               >
                 <Icon name={bell ? "bell" : "bellOff"} size={19} />

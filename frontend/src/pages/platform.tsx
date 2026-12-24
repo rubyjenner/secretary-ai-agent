@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, baht } from "../api";
 import { Icon } from "../icons";
 import { requestSteps, statusLabel } from "../labels";
+import { Help } from "../Help";
 
 type Row = {
   id: string;
@@ -79,7 +80,7 @@ export function Requests() {
   return (
     <>
       <h1>คำขอใช้บริการ</h1>
-      <p className="lead">คำขอจากหน้าร้านเรียงตามขั้นตอน ชำระเงินแล้วไปต่อเองโดยไม่ต้องอนุมัติ คนเข้ามาจัดการเฉพาะเคสพิเศษและตอนผูก LINE OA</p>
+      <Help>คำขอจากหน้าร้านเรียงตามขั้นตอน ชำระเงินแล้วไปต่อเองโดยไม่ต้องอนุมัติ คนเข้ามาจัดการเฉพาะเคสพิเศษและตอนผูก LINE OA</Help>
       {error && <p className="todo">{error}</p>}
       {notice && <div className="action ok"><Icon name="check" /><span>{notice}</span></div>}
 
@@ -230,7 +231,7 @@ export function Payments() {
   return (
     <>
       <h1>การชำระเงิน</h1>
-      <p className="lead">ลูกค้าสแกน QR โอนเงินและแนบสลิป แล้วไปขั้นสร้าง LINE OA ได้ทันทีโดยไม่ต้องรอ ทีมงานตรวจสลิปกับยอดในแอปธนาคารทีหลัง กด "ยืนยันรับเงิน" (ถ้าไม่ตรงกด "สลิปไม่ตรง" ลูกค้าจะต้องส่งสลิปใหม่)</p>
+      <Help>ลูกค้าสแกน QR โอนเงินและแนบสลิป แล้วไปขั้นสร้าง LINE OA ได้ทันทีโดยไม่ต้องรอ ทีมงานตรวจสลิปกับยอดในแอปธนาคารทีหลัง กด "ยืนยันรับเงิน" (ถ้าไม่ตรงกด "สลิปไม่ตรง" ลูกค้าจะต้องส่งสลิปใหม่)</Help>
       {waiting > 0 && <div className="action"><span>มี <strong>{waiting}</strong> รายการที่ยังไม่ยืนยันยอด ตรวจสลิปและยอดในแอปธนาคาร</span></div>}
       {error && <p className="error">{error}</p>}
       <table>
@@ -258,7 +259,7 @@ export function Payments() {
           ))}
         </tbody>
       </table>
-      <p className="todo">ตอนนี้ทีมงานตรวจสลิปเอง ขั้นต่อไป: ให้ระบบตรวจสลิปอัตโนมัติ (รอเลือกบริการตรวจสลิป) รูปสลิปถูกลบทันทีหลังยืนยันหรือปฏิเสธ</p>
+      <Help label="เรื่องการตรวจสลิป">ตอนนี้ทีมงานตรวจสลิปเอง ขั้นต่อไป: ให้ระบบตรวจสลิปอัตโนมัติ (รอเลือกบริการตรวจสลิป) รูปสลิปถูกลบทันทีหลังยืนยันหรือปฏิเสธ</Help>
     </>
   );
 }
@@ -289,7 +290,7 @@ export function PaymentSettings() {
   return (
     <>
       <h1>ตั้งค่าบัญชีรับเงิน</h1>
-      <p className="lead">บัญชีที่ลูกค้าโอนเข้า ใช้สร้าง QR PromptPay ในหน้าร้าน แก้ได้เองโดยไม่ต้องแก้ไฟล์ตั้งค่า</p>
+      <Help>บัญชีที่ลูกค้าโอนเข้า ใช้สร้าง QR PromptPay ในหน้าร้าน แก้ได้เองโดยไม่ต้องแก้ไฟล์ตั้งค่า</Help>
       <div className="form">
         <label>
           PromptPay (เบอร์มือถือ เช่น 0812345678 หรือเลข 13 หลัก)
@@ -396,10 +397,10 @@ export function Support() {
   return (
     <>
       <h1>ข้อความถึงทีมงาน</h1>
-      <p className="lead">
+      <Help>
         ข้อความที่ผู้ใช้ส่งผ่านปุ่ม "ติดต่อทีมงาน" ใน LINE ตอบกลับได้หลายรอบจากที่นี่ ระบบจะส่งไปที่แชต LINE ของเขา
         เรื่องจะเปิดค้างไว้จนกว่าจะกดปิดเรื่อง หรือปิดเองเมื่อทีมงานตอบแล้วผู้ใช้เงียบเกิน 15 นาที
-      </p>
+      </Help>
       {error && <p className="todo">{error}</p>}
 
       <table>
@@ -517,10 +518,10 @@ export function CentralDocs() {
   return (
     <>
       <h1>คลังเอกสารกลาง</h1>
-      <p className="lead">
+      <Help>
         เอกสารมาตรฐานของบริษัท เจ้าของทีมกด "ดึงเข้าคลังทีม" ไปใช้ได้ แก้ไขที่นี่แล้วทุกทีมที่ดึงไปเห็นฉบับใหม่ทันที
         เจ้าของทีมลบต้นฉบับไม่ได้ ทำได้แค่เอาออกจากคลังของทีมตัวเอง
-      </p>
+      </Help>
       {error && <p className="todo">{error}</p>}
       <div className="inline"><button className="primary" onClick={() => open("new")}>+ เพิ่มเอกสารกลาง</button></div>
 
@@ -691,7 +692,7 @@ export function History() {
   return (
     <>
       <h1>ประวัติการดำเนินการ</h1>
-      <p className="lead">ใครทำอะไรเมื่อไร ดูย้อนหลังได้ เป็นหน้าอ่านอย่างเดียว แก้หรือลบไม่ได้ รายการใหม่อยู่บนสุด (เวลาไทย)</p>
+      <Help>ใครทำอะไรเมื่อไร ดูย้อนหลังได้ เป็นหน้าอ่านอย่างเดียว แก้หรือลบไม่ได้ รายการใหม่อยู่บนสุด (เวลาไทย)</Help>
       {error && <p className="error">{error}</p>}
       <div className="inline">
         <label>

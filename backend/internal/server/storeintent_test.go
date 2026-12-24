@@ -32,6 +32,8 @@ func TestDetectStoreIntent(t *testing.T) {
 		{"จ่ายเงินยังไง", storePayment, -1},
 		{"ขอ QR หน่อย", storePayment, -1},
 		{"เลขบัญชีอะไร", storePayment, -1},
+		{"ต้องรอด้วยหรอ", storeWait, -1},
+		{"ใช้เวลากี่วัน", storeWait, -1},
 		{"ถึงไหนแล้วคะ", storeStatus, -1},
 		{"เช็คสถานะหน่อย", storeStatus, -1},
 		{"ขอคุยกับเจ้าหน้าที่", storeContact, -1},

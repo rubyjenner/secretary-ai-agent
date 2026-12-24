@@ -1,95 +1,89 @@
 :root {
-  /* ธีมมืด (ค่าเริ่มต้นของตัวแปรทั้งหมด) — เขียวป่าอ่อนลงกว่าเดิม */
-  --bg-deep: #10251a;
-  --bg-mid: #1b3b2a;
-  --body-bg:
-    radial-gradient(900px 520px at 85% -10%, rgba(80, 190, 125, 0.26), transparent 60%),
-    radial-gradient(700px 500px at 0% 100%, rgba(80, 190, 125, 0.14), transparent 60%),
-    linear-gradient(160deg, var(--bg-mid), var(--bg-deep));
-  --text: #eef6f0;
+  /* ธีมมืด — เทาถ่านเรียบ ไม่ใช้พื้นหลังไล่สีเขียว ใช้เขียวเป็นสีเน้นเท่านั้น */
+  --bg-deep: #0f1113;
+  --bg-mid: #171a1d;
+  --body-bg: linear-gradient(180deg, var(--bg-mid), var(--bg-deep));
+  --text: #e8ebee;
   --ink: var(--text);
   --strong: #ffffff;
-  --muted: #a6c2b2;
-  --line: rgba(255, 255, 255, 0.12);
-  --glass: rgba(255, 255, 255, 0.07);
-  --glass-strong: rgba(255, 255, 255, 0.12);
-  --side-bg: rgba(10, 26, 17, 0.55);
-  --topbar-bg: rgba(10, 26, 17, 0.35);
-  --input-bg: rgba(0, 0, 0, 0.24);
-  --inset-bg: rgba(0, 0, 0, 0.2);
-  --th-bg: rgba(255, 255, 255, 0.05);
-  --dot-bg: #24503a;
+  --muted: #9aa3ab;
+  --line: rgba(255, 255, 255, 0.10);
+  --glass: rgba(255, 255, 255, 0.045);
+  --glass-strong: rgba(255, 255, 255, 0.09);
+  --side-bg: #14171a;
+  --topbar-bg: rgba(15, 17, 19, 0.85);
+  --input-bg: rgba(0, 0, 0, 0.28);
+  --inset-bg: rgba(0, 0, 0, 0.22);
+  --th-bg: rgba(255, 255, 255, 0.04);
+  --dot-bg: #262b30;
   --dot-soft: rgba(255, 255, 255, 0.09);
-  --pop-bg: #1d3a2a;
-  --placeholder: #7f9b8c;
-  --nav-text: #cfe1d5;
+  --pop-bg: #1d2226;
+  --placeholder: #6f7a83;
+  --nav-text: #c3cad0;
   --nav-active: #ffffff;
-  --shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
-  --hero-bg: linear-gradient(145deg, rgba(116, 214, 156, .22), rgba(255, 255, 255, .05) 60%);
-  --bubble-bg: rgba(255, 255, 255, 0.09);
-  --bubble-team: rgba(116, 214, 156, 0.26);
-  --accent: #74d69c;          /* เขียวใบไม้อ่อน */
-  --accent-deep: #3fa56a;
-  --accent-ink: #74d69c;      /* สีเขียวสำหรับตัวอักษร */
-  --accent-soft: rgba(116, 214, 156, 0.16);
-  --btn-from: #74d69c;
-  --btn-to: #3fa56a;
-  --btn-shadow: rgba(63, 165, 106, .3);
-  --on-accent: #05170d;
-  --link: #8fe3b4;
+  --shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  --hero-bg: var(--glass);
+  --bubble-bg: rgba(255, 255, 255, 0.08);
+  --bubble-team: rgba(80, 200, 130, 0.24);
+  --accent: #4cc98a;
+  --accent-deep: #2f9e66;
+  --accent-ink: #5fd79b;
+  --accent-soft: rgba(76, 201, 138, 0.15);
+  --btn-from: #4cc98a;
+  --btn-to: #2f9e66;
+  --btn-shadow: rgba(47, 158, 102, .25);
+  --on-accent: #06180f;
+  --link: #7fe0ae;
   --teal: var(--accent);
   --teal-soft: var(--accent-soft);
   --line-green: var(--accent);
   --amber: #f3d58a;
-  --amber-soft: rgba(243, 213, 138, 0.14);
-  --amber-line: rgba(243, 213, 138, 0.28);
-  --danger: #ffa5a5;
-  --radius: 20px;
+  --amber-soft: rgba(243, 213, 138, 0.13);
+  --amber-line: rgba(243, 213, 138, 0.26);
+  --danger: #ff9b9b;
+  --radius: 16px;
   font-family: "IBM Plex Sans Thai", system-ui, sans-serif;
   color: var(--text);
 }
 
-/* ธีมสว่าง — ขาวอมมิ้นต์ เขียว LINE เป็นสีหลัก ให้ความรู้สึกสะอาด เป็นมิตร เหมือนสมุดของเลขา */
+/* ธีมสว่าง — เทาอ่อนกลางๆ การ์ดขาว ตัวอักษรเข้ม ไม่มีสีเขียวมิ้นต์ทั้งหน้า */
 :root[data-theme="light"] {
-  --bg-deep: #e6f4ec;
-  --bg-mid: #f7fcf9;
-  --body-bg:
-    radial-gradient(900px 520px at 88% -8%, rgba(6, 199, 85, 0.16), transparent 62%),
-    radial-gradient(760px 520px at -4% 104%, rgba(6, 199, 85, 0.10), transparent 62%),
-    linear-gradient(165deg, var(--bg-mid), var(--bg-deep));
-  --text: #14301f;
-  --strong: #0c2416;
-  --muted: #5b7667;
-  --line: rgba(20, 48, 31, 0.12);
-  --glass: rgba(255, 255, 255, 0.76);
-  --glass-strong: rgba(255, 255, 255, 0.98);
-  --side-bg: rgba(255, 255, 255, 0.72);
-  --topbar-bg: rgba(255, 255, 255, 0.62);
+  --bg-deep: #eef0f3;
+  --bg-mid: #f5f6f8;
+  --body-bg: #f1f3f5;
+  --text: #1f2933;
+  --strong: #11181f;
+  --muted: #667380;
+  --line: rgba(17, 24, 31, 0.11);
+  --glass: #ffffff;
+  --glass-strong: #f3f5f7;
+  --side-bg: #ffffff;
+  --topbar-bg: rgba(255, 255, 255, 0.92);
   --input-bg: #ffffff;
-  --inset-bg: rgba(255, 255, 255, 0.75);
-  --th-bg: rgba(6, 199, 85, 0.07);
+  --inset-bg: #f5f6f8;
+  --th-bg: #f5f6f8;
   --dot-bg: #ffffff;
-  --dot-soft: rgba(20, 48, 31, 0.08);
+  --dot-soft: rgba(17, 24, 31, 0.08);
   --pop-bg: #ffffff;
-  --placeholder: #8ba698;
-  --nav-text: #34523f;
-  --nav-active: #065c2c;
-  --shadow: 0 8px 26px rgba(16, 82, 46, 0.09);
-  --hero-bg: linear-gradient(145deg, rgba(6, 199, 85, .17), rgba(255, 255, 255, .8) 62%);
-  --bubble-bg: rgba(20, 48, 31, 0.07);
-  --bubble-team: rgba(6, 199, 85, 0.20);
-  --accent: #0a9d46;
-  --accent-deep: #078a3c;
-  --accent-ink: #067038;
-  --accent-soft: rgba(6, 199, 85, 0.13);
-  --btn-from: #10ad50;
-  --btn-to: #078a3c;
-  --btn-shadow: rgba(7, 138, 60, .28);
+  --placeholder: #98a3ad;
+  --nav-text: #3b4650;
+  --nav-active: #11181f;
+  --shadow: 0 1px 3px rgba(17, 24, 31, 0.08);
+  --hero-bg: #ffffff;
+  --bubble-bg: #eceff2;
+  --bubble-team: rgba(15, 150, 80, 0.16);
+  --accent: #12894f;
+  --accent-deep: #0e703f;
+  --accent-ink: #0d6b3d;
+  --accent-soft: rgba(18, 137, 79, 0.10);
+  --btn-from: #159a58;
+  --btn-to: #0e703f;
+  --btn-shadow: rgba(14, 112, 63, .2);
   --on-accent: #ffffff;
-  --link: #067038;
+  --link: #0d6b3d;
   --amber: #8a5a00;
-  --amber-soft: rgba(238, 168, 24, 0.17);
-  --amber-line: rgba(200, 140, 10, 0.38);
+  --amber-soft: rgba(238, 168, 24, 0.15);
+  --amber-line: rgba(200, 140, 10, 0.35);
   --danger: #c23a3a;
 }
 * { box-sizing: border-box; }
@@ -144,7 +138,7 @@ nav button svg { flex: none; opacity: .85; }
 .crumb i { font-style: normal; margin: 0 4px; opacity: .6; }
 .crumb strong { color: var(--text); font-weight: 600; }
 .pill { padding: 3px 14px; border-radius: 999px; font-size: .82rem; border: 1px solid var(--line); background: var(--glass); color: var(--muted); }
-.pill.store { color: var(--accent-ink); background: var(--accent-soft); border-color: rgba(116, 214, 156, .3); }
+.pill.store { color: var(--accent-ink); background: var(--accent-soft); border-color: var(--line); }
 .pill.platform { color: var(--amber); background: var(--amber-soft); border-color: rgba(243, 213, 138, .3); }
 .pill.client { color: #b9c4ff; background: rgba(143, 160, 255, 0.14); border-color: rgba(143, 160, 255, .3); }
 
@@ -343,9 +337,18 @@ a.btn.small { padding: 4px 10px; font-size: 0.85rem; }
 :root[data-theme="light"] .pill.platform { border-color: var(--amber-line); }
 :root[data-theme="light"] .pill.client { color: #3a47b3; background: rgba(79, 99, 230, .1); border-color: rgba(79, 99, 230, .28); }
 :root[data-theme="light"] .badge { background: #f5b82e; color: #3a2a00; }
-:root[data-theme="light"] .payqr img { box-shadow: 0 4px 14px rgba(16, 82, 46, .12); }
-:root[data-theme="light"] .iconbtn .ping { box-shadow: 0 0 0 2px #f7fcf9; }
+:root[data-theme="light"] .payqr img { box-shadow: 0 1px 6px rgba(17, 24, 31, .15); }
+:root[data-theme="light"] .iconbtn .ping { box-shadow: 0 0 0 2px #fff; }
 :root[data-theme="light"] .brand strong { color: var(--strong); }
-:root[data-theme="light"] .pkg.on { background: rgba(6, 199, 85, .1); }
-:root[data-theme="light"] .navgroup.open { box-shadow: 0 4px 16px rgba(16, 82, 46, .06); }
-:root[data-theme="light"] nav button:hover { background: rgba(6, 199, 85, .09); }
+:root[data-theme="light"] .pkg.on { background: rgba(18, 137, 79, .08); }
+:root[data-theme="light"] .navgroup.open { box-shadow: none; }
+:root[data-theme="light"] nav button:hover { background: rgba(17, 24, 31, .05); }
+
+/* ---------- ข้อความอธิบายยาว: พับไว้ ---------- */
+.help { margin: 0 0 16px; font-size: .88rem; color: var(--muted); max-width: 70ch; }
+.help summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--glass); }
+.help summary::-webkit-details-marker { display: none; }
+.help summary:hover { background: var(--glass-strong); }
+.help[open] summary { color: var(--text); }
+.help > div { margin-top: 8px; padding: 10px 14px; border-radius: 12px; background: var(--inset-bg); border: 1px solid var(--line); line-height: 1.6; }
+.lead { font-size: .95rem; margin-bottom: 16px; }

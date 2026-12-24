@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { Help } from "../Help";
 
 // ข้อมูลพนักงาน แวนเนส พลัส: settings of the employee-info LINE OA (staff only, Thai only).
 // The employee data itself lives in a Google Sheet.
@@ -17,10 +18,10 @@ export function Employees() {
   return (
     <>
       <h1>ข้อมูลพนักงาน แวนเนส พลัส</h1>
-      <p className="lead">
+      <Help>
         ข้อมูลพนักงานเก็บและแก้ใน Google Sheet ที่เดียว บอทอ่านจากชีตนั้นแล้วตอบเป็นการ์ด (ดูอย่างเดียว) เพิ่มคอลัมน์ในชีตเมื่อไหร่ ช่องใหม่ก็ขึ้นในการ์ดเอง
         หน้านี้ใช้อนุมัติว่าใครถามบอทได้ และตั้งค่าเชื่อมต่อ
-      </p>
+      </Help>
       <div className="inline" role="tablist" style={{ marginBottom: 14 }}>
         {(
           [

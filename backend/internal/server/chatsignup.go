@@ -127,6 +127,7 @@ var storeQuick = []linebot.QuickReply{
 
 const (
 	msgStoreThanks  = "ยินดีค่ะ ถ้ามีอะไรให้ช่วยอีก ถามได้เลยนะคะ"
+	msgStoreWait    = "หลังชำระเงินและส่งสลิป คุณไม่ต้องรอหน้าจอค่ะ ทีมงานจะตรวจยอดและตั้งค่า LINE OA เลขาให้เป็นของทีมคุณ เสร็จแล้วจะแจ้งในแชตนี้ทันที"
 	msgStoreDecline = "ได้ค่ะ ไม่เป็นไรเลย ถ้าสนใจภายหลังพิมพ์ ขอใช้บริการ ได้ทุกเมื่อ หรือกด ติดต่อทีมงาน ถ้ามีคำถามค่ะ"
 )
 
@@ -166,6 +167,12 @@ func (s *Server) storeIntentMessages(ctx context.Context, userID, text string) [
 	case storePaidClaim:
 		s.clearMode(ctx, userID)
 		return textMessages(s.paymentClaimed(ctx, userID)...)
+	case storeWait:
+		out := textMessages(msgStoreWait)
+		if st := s.statusText(ctx, userID); len(st) > 0 && st[0] != msgNoReq {
+			out = append(out, textMessages(st...)...)
+		}
+		return out
 	case storeStatus:
 		s.clearMode(ctx, userID)
 		return textMessages(s.statusText(ctx, userID)...)
