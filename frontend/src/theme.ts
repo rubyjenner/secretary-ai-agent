@@ -10,7 +10,7 @@ const read = (): ThemeMode => {
   } catch {
     /* ignore */
   }
-  return "dark";
+  return "light";
 };
 
 let mode: ThemeMode = read();
