@@ -4,7 +4,7 @@ import { api } from "../api";
 import { menus } from "../mock";
 import { Help } from "../Help";
 
-type Me = { name: string; role: string };
+type Me = { name: string; role: string; is_owner?: boolean };
 
 // A login link token must be redeemed once. React StrictMode runs effects twice in dev, so the
 // request is kept at module level and shared instead of being sent twice (the second one would fail).
@@ -54,7 +54,7 @@ export function RequireClient({ children }: { children: ReactNode }) {
         <p className="lead">หน้านี้ใช้จัดการเลขา AI ของทีมคุณ เข้าได้ด้วยลิงก์จาก LINE เท่านั้น</p>
         {error && <p className="todo">{error}</p>}
         <ol className="how">
-          <li>เปิด LINE OA เลขาของทีมคุณ ด้วยบัญชีที่ส่งรหัสคำขอไว้ตอนขอใช้บริการ</li>
+          <li>เปิด LINE OA เลขาของทีมคุณ ด้วยบัญชีที่ส่งรหัสคำขอไว้ตอนขอใช้บริการ (หรือบัญชีที่เจ้าของทีมตั้งเป็นผู้ดูแลร่วม)</li>
           <li>พิมพ์ <strong>เข้าเว็บ</strong></li>
           <li>เปิดลิงก์ที่บอทส่งให้ ลิงก์ใช้ได้ครั้งเดียวและหมดอายุใน 10 นาที</li>
         </ol>
@@ -77,7 +77,7 @@ export function RequireClient({ children }: { children: ReactNode }) {
 
 type QA = { id: string; question: string; answer: string; category: string; keywords: string[]; status: string };
 type Unanswered = { id: string; text: string; created_at: string };
-type Member = { id: string; name: string | null; team: string | null; position: string | null; status: string };
+type Member = { id: string; name: string | null; team: string | null; position: string | null; status: string; is_admin?: boolean };
 type Doc = { id: string; title: string; url: string; category: string; from_central: boolean };
 type CentralChoice = { id: string; title: string; url: string; category: string; imported: boolean };
 
@@ -355,6 +355,24 @@ const memberStatus: Record<string, string> = { active: "ใช้งาน", dis
 export function MembersPage() {
   const { rows, error, loaded, load } = useList<Member>("/api/client/members");
   const [actionError, setActionError] = useState("");
+  // Only the owner can make or remove co-admins; a co-admin sees the list without those buttons.
+  const [isOwner, setIsOwner] = useState(false);
+  useEffect(() => {
+    api<Me>("/api/client/me").then((m) => setIsOwner(m.is_owner === true)).catch(() => setIsOwner(false));
+  }, []);
+
+  const setAdmin = async (m: Member, on: boolean) => {
+    const who = m.name ?? "สมาชิกคนนี้";
+    if (on && !window.confirm(`ตั้ง ${who} เป็นผู้ดูแลร่วม? เขาจะเข้าหน้าตั้งค่าของทีมแล้วแก้ Q&A แคมเปญ เอกสารได้`)) return;
+    if (!on && !window.confirm(`ถอดสิทธิ์ผู้ดูแลร่วมของ ${who} ?`)) return;
+    setActionError("");
+    try {
+      await api(`/api/client/members/${m.id}/admin`, { method: "POST", body: JSON.stringify({ is_admin: on }) });
+      load();
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ");
+    }
+  };
 
   const setStatus = async (m: Member, status: "active" | "disabled") => {
     if (status === "disabled" && !window.confirm(`ปิดสิทธิ์ ${m.name ?? "สมาชิกคนนี้"} ?`)) return;
@@ -371,6 +389,9 @@ export function MembersPage() {
     <>
       <h1>สมาชิกและทีม</h1>
       <p className="lead">เชิญลูกน้องโดยพิมพ์ <strong>เชิญสมาชิก</strong> ใน LINE OA เลขา จะได้รหัสเชิญ 1 รหัสต่อ 1 คน</p>
+      <Help label="ผู้ดูแลร่วมคืออะไร">
+        <p>สมาชิกที่เจ้าของทีมตั้งเป็นผู้ดูแลร่วมจะพิมพ์ <strong>เข้าเว็บ</strong> ใน LINE เลขาแล้วเข้าหน้านี้ แก้ Q&A แคมเปญ เอกสารได้เหมือนเจ้าของทีม แต่ตั้งผู้ดูแลร่วมและเชิญสมาชิกไม่ได้ ถ้าปิดสิทธิ์สมาชิกคนนั้น เขาจะออกจากหน้าเว็บทันที</p>
+      </Help>
       {error && <p className="todo">{error}</p>}
       {actionError && <p className="error">{actionError}</p>}
       <table>
@@ -379,12 +400,14 @@ export function MembersPage() {
           {loaded && rows.length === 0 && <tr><td colSpan={5} className="empty">ยังไม่มีสมาชิก ให้ลูกทีมส่งรหัสเชิญใน LINE OA เลขา</td></tr>}
           {rows.map((m) => (
             <tr key={m.id}>
-              <td>{m.name ?? "-"}</td>
+              <td>{m.name ?? "-"}{m.is_admin && <> <span className="chip ready">ผู้ดูแลร่วม</span></>}</td>
               <td>{m.team ?? "-"}</td>
               <td>{m.position ?? "-"}</td>
               <td><span className={`chip ${m.status === "active" ? "ready" : m.status === "disabled" ? "rejected" : "awaiting_payment"}`}>{memberStatus[m.status] ?? m.status}</span></td>
               <td className="actions">
-                {m.status === "active" && <button onClick={() => setStatus(m, "disabled")}>ปิดสิทธิ์</button>}
+                {isOwner && m.status === "active" && !m.is_admin && <button onClick={() => setAdmin(m, true)}>ตั้งเป็นผู้ดูแลร่วม</button>}
+                {isOwner && m.is_admin && <button onClick={() => setAdmin(m, false)}>ถอดผู้ดูแลร่วม</button>}
+                {m.status === "active" && (isOwner || !m.is_admin) && <button onClick={() => setStatus(m, "disabled")}>ปิดสิทธิ์</button>}
                 {m.status === "disabled" && <button onClick={() => setStatus(m, "active")}>เปิดสิทธิ์</button>}
               </td>
             </tr>

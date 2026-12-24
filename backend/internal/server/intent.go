@@ -283,6 +283,12 @@ var secOwnerQuick = []linebot.QuickReply{
 	{Label: "เชิญสมาชิก", Text: "เชิญสมาชิก"},
 }
 
+// secCoAdminQuick: a co-admin may open the web page but cannot invite members.
+var secCoAdminQuick = []linebot.QuickReply{
+	{Label: "เมนู", Text: "เมนู"},
+	{Label: "เข้าเว็บ", Text: "เข้าเว็บ"},
+}
+
 // withButtons turns reply texts into messages, with quick-reply buttons under the last one when it
 // leaves the person with nothing to tap. Owners also get the admin shortcuts.
 func (s *Server) withButtons(ctx context.Context, clientID, userID string, texts []string) []linebot.Message {
@@ -291,11 +297,17 @@ func (s *Server) withButtons(ctx context.Context, clientID, userID string, texts
 	}
 	quick := secQuick
 	if last := texts[len(texts)-1]; wantsButtons(last) {
-		var isOwner bool
+		var isOwner, isCoAdmin bool
 		if err := s.db.QueryRow(ctx,
-			`SELECT EXISTS (SELECT 1 FROM clients WHERE id = $1 AND owner_line_user_id = $2)`,
-			clientID, userID).Scan(&isOwner); err == nil && isOwner {
-			quick = secOwnerQuick
+			`SELECT EXISTS (SELECT 1 FROM clients WHERE id = $1 AND owner_line_user_id = $2),
+			        EXISTS (SELECT 1 FROM members WHERE client_id = $1 AND line_user_id = $2 AND status = 'active' AND is_admin)`,
+			clientID, userID).Scan(&isOwner, &isCoAdmin); err == nil {
+			switch {
+			case isOwner:
+				quick = secOwnerQuick
+			case isCoAdmin:
+				quick = secCoAdminQuick
+			}
 		}
 	}
 	msgs := make([]linebot.Message, 0, len(texts))
@@ -310,7 +322,7 @@ func (s *Server) withButtons(ctx context.Context, clientID, userID string, texts
 }
 
 func wantsButtons(t string) bool {
-	for _, p := range []string{msgSecMenu, msgSecNoAnswer, msgSecGreeting, msgSecThanks, msgSecAskWhich, msgSecWelcomeMember, msgSecWelcomeOwner} {
+	for _, p := range []string{msgSecMenu, msgSecNoAnswer, msgSecGreeting, msgSecThanks, msgSecAskWhich, msgSecWelcomeMember, msgSecWelcomeOwner, msgSecWelcomeCoAdmin} {
 		if strings.HasPrefix(t, p) {
 			return true
 		}

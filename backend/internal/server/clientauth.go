@@ -29,14 +29,35 @@ import (
 // The client_id in the session comes from the channel the owner wrote to, never from the browser.
 
 const (
-	clientCookie         = "client_session"
+	clientCookie = "client_session"
+	// clientRole is the owner's session. coAdminRole is a member the owner made a co-admin
+	// ("ผู้ดูแลร่วม"): same web pages, but cannot make other co-admins or invite members.
 	clientRole           = "client_admin"
+	coAdminRole          = "client_coadmin"
+	localClientOwner     = "client_owner"
 	loginLinkTTL         = 10 * time.Minute
 	maxLoginLinksPerHour = 5
 
 	msgSecLoginLink = "ลิงก์เข้าเว็บจัดการเลขา AI (ใช้ได้ครั้งเดียว หมดอายุใน 10 นาที อย่าส่งต่อให้ใคร):\n%s"
 	msgSecLoginMany = "ขอลิงก์เข้าเว็บได้ไม่เกิน %d ครั้งต่อชั่วโมงค่ะ ลองใหม่ภายหลังนะคะ"
 )
+
+// The session subject names the client. For a co-admin it also names the member row, so the
+// session can be cut off the moment that member is switched off or loses the co-admin flag.
+//
+//	owner:    "<client uuid>"
+//	co-admin: "<client uuid>|<member uuid>"
+func sessionSub(clientID, memberID string) string {
+	if memberID == "" {
+		return clientID
+	}
+	return clientID + "|" + memberID
+}
+
+func parseSessionSub(sub string) (client, member string) {
+	client, member, _ = strings.Cut(sub, "|")
+	return client, member
+}
 
 func hashToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
@@ -112,12 +133,22 @@ func (s *Server) redeemLogin(c *fiber.Ctx) error {
 		return err
 	}
 
-	// The person must still be the owner of this client.
+	// The person must still be the owner of this client, or an active member who is a co-admin.
 	var name string
+	role, sub := clientRole, sessionSub(clientID, "")
 	err = s.db.QueryRow(ctx,
 		`SELECT name FROM clients WHERE id = $1 AND owner_line_user_id = $2`, clientID, userID).Scan(&name)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return fiber.NewError(fiber.StatusUnauthorized, "บัญชีนี้ไม่ใช่ผู้ดูแลของทีมนี้แล้ว")
+		var memberID string
+		err = s.db.QueryRow(ctx,
+			`SELECT c.name, m.id::text FROM clients c
+			   JOIN members m ON m.client_id = c.id
+			  WHERE c.id = $1 AND m.line_user_id = $2 AND m.status = 'active' AND m.is_admin`,
+			clientID, userID).Scan(&name, &memberID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fiber.NewError(fiber.StatusUnauthorized, "บัญชีนี้ไม่ใช่ผู้ดูแลของทีมนี้แล้ว")
+		}
+		role, sub = coAdminRole, sessionSub(clientID, memberID)
 	}
 	if err != nil {
 		return err
@@ -125,7 +156,7 @@ func (s *Server) redeemLogin(c *fiber.Ctx) error {
 
 	now := time.Now()
 	token, err := auth.Sign(s.jwtKey, auth.Claims{
-		Sub: clientID, Role: clientRole, Iat: now.Unix(), Exp: now.Add(sessionTTL).Unix(),
+		Sub: sub, Role: role, Iat: now.Unix(), Exp: now.Add(sessionTTL).Unix(),
 	})
 	if err != nil {
 		return err
@@ -140,7 +171,10 @@ func (s *Server) redeemLogin(c *fiber.Ctx) error {
 		Secure:   s.cfg.AppEnv != "dev",
 	})
 	s.auditClient(ctx, clientID, "client_login", "")
-	return c.JSON(fiber.Map{"name": name, "role": clientRole})
+	if role == coAdminRole {
+		s.auditClient(ctx, clientID, "coadmin_login", "")
+	}
+	return c.JSON(fiber.Map{"name": name, "role": role, "is_owner": role == clientRole})
 }
 
 func (s *Server) clientLogout(c *fiber.Ctx) error {
@@ -165,11 +199,16 @@ func (s *Server) requireClient(c *fiber.Ctx) error {
 		return fiber.NewError(fiber.StatusUnauthorized, "login required")
 	}
 	claims, err := auth.Verify(s.jwtKey, token, time.Now())
-	if err != nil || claims.Role != clientRole {
+	if err != nil || (claims.Role != clientRole && claims.Role != coAdminRole) {
 		return fiber.NewError(fiber.StatusUnauthorized, "login required")
 	}
-	id, err := uuid.Parse(claims.Sub)
+	clientPart, memberPart := parseSessionSub(claims.Sub)
+	id, err := uuid.Parse(clientPart)
 	if err != nil {
+		return fiber.NewError(fiber.StatusUnauthorized, "login required")
+	}
+	// Owner sessions carry no member id and co-admin sessions must carry one.
+	if (claims.Role == clientRole) != (memberPart == "") {
 		return fiber.NewError(fiber.StatusUnauthorized, "login required")
 	}
 	// A client that no longer exists loses access immediately.
@@ -180,7 +219,34 @@ func (s *Server) requireClient(c *fiber.Ctx) error {
 	if !exists {
 		return fiber.NewError(fiber.StatusUnauthorized, "login required")
 	}
+	// A co-admin who was switched off, or lost the co-admin flag, loses access at once.
+	if memberPart != "" {
+		var ok bool
+		if err := s.db.QueryRow(c.Context(),
+			`SELECT EXISTS (SELECT 1 FROM members WHERE id::text = $1 AND client_id = $2 AND status = 'active' AND is_admin)`,
+			memberPart, id).Scan(&ok); err != nil {
+			return err
+		}
+		if !ok {
+			return fiber.NewError(fiber.StatusUnauthorized, "login required")
+		}
+	}
 	c.Locals(localClientID, id)
+	c.Locals(localClientOwner, claims.Role == clientRole)
+	return c.Next()
+}
+
+// isOwnerSession: true for the owner, false for a co-admin.
+func isOwnerSession(c *fiber.Ctx) bool {
+	owner, _ := c.Locals(localClientOwner).(bool)
+	return owner
+}
+
+// requireOwnerSession guards actions only the owner may take (making or removing co-admins).
+func (s *Server) requireOwnerSession(c *fiber.Ctx) error {
+	if !isOwnerSession(c) {
+		return fiber.NewError(fiber.StatusForbidden, "เฉพาะเจ้าของทีมเท่านั้น")
+	}
 	return c.Next()
 }
 
@@ -189,7 +255,11 @@ func (s *Server) clientMe(c *fiber.Ctx) error {
 	if err := s.db.QueryRow(c.Context(), `SELECT name FROM clients WHERE id = $1`, clientID(c)).Scan(&name); err != nil {
 		return err
 	}
-	return c.JSON(fiber.Map{"name": name, "role": clientRole})
+	role := clientRole
+	if !isOwnerSession(c) {
+		role = coAdminRole
+	}
+	return c.JSON(fiber.Map{"name": name, "role": role, "is_owner": isOwnerSession(c)})
 }
 
 func (s *Server) auditClient(ctx context.Context, clientID, action, target string) {

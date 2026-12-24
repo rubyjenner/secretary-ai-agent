@@ -28,6 +28,9 @@ func main() {
 	}
 	defer pool.Close()
 
+	if err := server.EnsureSchema(ctx, pool); err != nil {
+		log.Fatalf("ensure schema: %v", err)
+	}
 	if err := secrets.EncryptExistingChannels(ctx, pool); err != nil {
 		log.Fatalf("encrypt existing channels: %v", err)
 	}

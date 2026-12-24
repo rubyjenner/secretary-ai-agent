@@ -45,6 +45,9 @@ var inviteRe = regexp.MustCompile(`^[A-HJ-NP-Z2-9]{8}$`)
 const (
 	msgSecWelcomeMember   = "สวัสดีค่ะ เลขา AI พร้อมช่วยแล้วค่ะ พิมพ์คำถามที่ทีมมักถามได้เลย หรือพิมพ์ เมนู เพื่อดูสิ่งที่ใช้ได้ทั้งหมด"
 	msgSecWelcomeOwner    = "ยินดีต้อนรับค่ะ คุณเป็นผู้ดูแลของทีมนี้ เริ่มใช้งานได้ใน 3 ขั้น\n1) พิมพ์ \"เข้าเว็บ\" เพื่อเปิดหน้าตั้งค่าเลขา (ใส่ Q&A แคมเปญ เอกสาร)\n2) พิมพ์ \"เชิญสมาชิก\" เพื่อสร้างรหัสให้คนในทีม\n3) ลองถามคำถามในแชตนี้ได้เลย หรือพิมพ์ \"เมนู\""
+	msgSecWelcomeCoAdmin  = "สวัสดีค่ะ คุณเป็นผู้ดูแลร่วมของทีมนี้ พิมพ์ \"เข้าเว็บ\" เพื่อเปิดหน้าตั้งค่าเลขา (แก้ Q&A แคมเปญ เอกสาร) หรือพิมพ์ เมนู เพื่อดูสิ่งที่ใช้ได้ทั้งหมด"
+	msgSecMenuCoAdmin     = "\n\nสำหรับผู้ดูแลร่วม\n• เข้าเว็บ : เปิดหน้าตั้งค่าเลขา"
+	msgSecInviteOwnerOnly = "การสร้างรหัสเชิญทำได้เฉพาะเจ้าของทีมค่ะ"
 	msgSecMenuOwner       = "\n\nสำหรับผู้ดูแล\n• เข้าเว็บ : เปิดหน้าตั้งค่าเลขา\n• เชิญสมาชิก : สร้างรหัสเชิญ"
 	msgSecNotMember       = "คุณยังไม่ได้เป็นสมาชิกของทีมนี้ค่ะ ถ้าได้รับรหัสเชิญ (8 ตัวอักษร) จากผู้ดูแล ส่งรหัสนั้นมาในแชตนี้ได้เลย"
 	msgSecBadCode         = "รหัสเชิญไม่ถูกต้อง หมดอายุ หรือถูกใช้ไปแล้วค่ะ ขอรหัสใหม่จากผู้ดูแลนะคะ"
@@ -86,7 +89,11 @@ type secUser struct {
 	role     secRole
 	memberID *string // nil for the owner (not a members row)
 	teamID   *string
+	admin    bool // co-admin ("ผู้ดูแลร่วม"): an active member the owner allowed into the web page
 }
+
+// canWeb: may ask for the web login link and sees every team's Q&A (owner and co-admins).
+func (u secUser) canWeb() bool { return u.role == roleOwner || (u.role == roleMember && u.admin) }
 
 func (s *Server) handleSecretary(clientID, token string, events []lineEvent) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -123,6 +130,9 @@ func (s *Server) secretaryWelcome(ctx context.Context, clientID, userID string) 
 		return []string{msgSecWelcomeOwner}
 	}
 	if u.role == roleMember {
+		if u.admin {
+			return []string{msgSecWelcomeCoAdmin}
+		}
 		return []string{msgSecWelcomeMember}
 	}
 	return []string{msgSecNotMember}
@@ -140,9 +150,10 @@ func (s *Server) secretaryUser(ctx context.Context, clientID, userID string) (se
 	}
 	var id, status string
 	var team *string
+	var admin bool
 	err := s.db.QueryRow(ctx,
-		`SELECT id::text, status, team_id::text FROM members WHERE client_id = $1 AND line_user_id = $2`,
-		clientID, userID).Scan(&id, &status, &team)
+		`SELECT id::text, status, team_id::text, is_admin FROM members WHERE client_id = $1 AND line_user_id = $2`,
+		clientID, userID).Scan(&id, &status, &team, &admin)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return secUser{role: roleNone}, nil
 	}
@@ -152,7 +163,7 @@ func (s *Server) secretaryUser(ctx context.Context, clientID, userID string) (se
 	if status != "active" {
 		return secUser{role: roleBlocked}, nil
 	}
-	return secUser{role: roleMember, memberID: &id, teamID: team}, nil
+	return secUser{role: roleMember, memberID: &id, teamID: team, admin: admin}, nil
 }
 
 func (s *Server) secretaryReply(ctx context.Context, clientID, userID, text string) []string {
@@ -184,6 +195,9 @@ func (s *Server) secretaryReply(ctx context.Context, clientID, userID, text stri
 		if u.role == roleOwner {
 			return []string{msgSecMenu + msgSecMenuOwner}
 		}
+		if u.admin {
+			return []string{msgSecMenu + msgSecMenuCoAdmin}
+		}
 		return []string{msgSecMenu}
 	case cmd == "qa":
 		return []string{msgSecQAHelp}
@@ -198,12 +212,15 @@ func (s *Server) secretaryReply(ctx context.Context, clientID, userID, text stri
 	case cmd == "appointment":
 		return s.appointmentsReply(ctx, clientID, userID)
 	case isLoginWord(cmd):
-		if u.role != roleOwner {
+		if !u.canWeb() {
 			return []string{msgSecOwnerOnly}
 		}
 		return s.createLoginLink(ctx, clientID, userID)
 	case isInviteWord(cmd):
 		if u.role != roleOwner {
+			if u.admin {
+				return []string{msgSecInviteOwnerOnly}
+			}
 			return []string{msgSecOwnerOnly}
 		}
 		return s.createInvite(ctx, clientID)
@@ -223,7 +240,7 @@ func (s *Server) answerQuestion(ctx context.Context, clientID, userID string, u 
 		   FROM qa_items
 		  WHERE client_id = $1 AND status = 'active'
 		    AND (team_ids IS NULL OR $3 OR $2::uuid = ANY(team_ids))`,
-		clientID, u.teamID, u.role == roleOwner)
+		clientID, u.teamID, u.canWeb())
 	if err != nil {
 		log.Printf("secretary qa: %v", err)
 		return []string{msgSecError}

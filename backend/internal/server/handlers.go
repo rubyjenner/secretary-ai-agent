@@ -258,13 +258,14 @@ type memberItem struct {
 	Team     *string `json:"team"`
 	Position *string `json:"position"`
 	Status   string  `json:"status"`
+	IsAdmin  bool    `json:"is_admin"` // co-admin ("ผู้ดูแลร่วม")
 }
 
 // listMembers: people who joined this client's secretary OA with an invite code.
 // TODO(logic): pending approvals, if the partner wants approval.
 func (s *Server) listMembers(c *fiber.Ctx) error {
 	rows, err := s.db.Query(c.Context(),
-		`SELECT m.id::text, m.name, t.name, m.position, m.status
+		`SELECT m.id::text, m.name, t.name, m.position, m.status, m.is_admin
 		   FROM members m LEFT JOIN teams t ON t.id = m.team_id AND t.client_id = m.client_id
 		  WHERE m.client_id = $1 ORDER BY m.status, m.name NULLS LAST LIMIT 500`, clientID(c))
 	if err != nil {
@@ -275,7 +276,7 @@ func (s *Server) listMembers(c *fiber.Ctx) error {
 	items := []memberItem{}
 	for rows.Next() {
 		var it memberItem
-		if err := rows.Scan(&it.ID, &it.Name, &it.Team, &it.Position, &it.Status); err != nil {
+		if err := rows.Scan(&it.ID, &it.Name, &it.Team, &it.Position, &it.Status, &it.IsAdmin); err != nil {
 			return err
 		}
 		items = append(items, it)
@@ -296,8 +297,12 @@ func (s *Server) setMemberStatus(c *fiber.Ctx) error {
 	if err := c.BodyParser(&in); err != nil || (in.Status != "active" && in.Status != "disabled") {
 		return fiber.NewError(fiber.StatusBadRequest, "status must be active or disabled")
 	}
+	// Switching a member off also takes the co-admin flag away, so turning them on again later
+	// never silently gives the web access back. A co-admin cannot touch another co-admin.
 	tag, err := s.db.Exec(c.Context(),
-		`UPDATE members SET status = $3 WHERE id = $1 AND client_id = $2`, id, clientID(c), in.Status)
+		`UPDATE members SET status = $3, is_admin = CASE WHEN $3 = 'disabled' THEN false ELSE is_admin END
+		  WHERE id = $1 AND client_id = $2 AND ($4 OR NOT is_admin)`,
+		id, clientID(c), in.Status, isOwnerSession(c))
 	if err != nil {
 		return err
 	}
@@ -305,5 +310,37 @@ func (s *Server) setMemberStatus(c *fiber.Ctx) error {
 		return fiber.NewError(fiber.StatusNotFound, "not found")
 	}
 	s.auditClient(c.Context(), clientID(c).String(), "member_"+in.Status, id)
+	return c.JSON(fiber.Map{"ok": true})
+}
+
+// setMemberAdmin: the owner makes an active member a co-admin ("ผู้ดูแลร่วม") or takes it away.
+// Route is owner-only (requireOwnerSession). A co-admin can open the team web page like the owner,
+// but cannot create co-admins or invite members.
+func (s *Server) setMemberAdmin(c *fiber.Ctx) error {
+	id := c.Params("id")
+	if _, err := uuid.Parse(id); err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, "invalid id")
+	}
+	var in struct {
+		IsAdmin *bool `json:"is_admin"`
+	}
+	if err := c.BodyParser(&in); err != nil || in.IsAdmin == nil {
+		return fiber.NewError(fiber.StatusBadRequest, "is_admin must be true or false")
+	}
+	// Only an active member can be made co-admin; removing the flag always works.
+	tag, err := s.db.Exec(c.Context(),
+		`UPDATE members SET is_admin = $3 WHERE id = $1 AND client_id = $2 AND (NOT $3 OR status = 'active')`,
+		id, clientID(c), *in.IsAdmin)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return fiber.NewError(fiber.StatusNotFound, "ไม่พบสมาชิก หรือสมาชิกยังไม่ได้เปิดใช้งาน")
+	}
+	action := "coadmin_off"
+	if *in.IsAdmin {
+		action = "coadmin_on"
+	}
+	s.auditClient(c.Context(), clientID(c).String(), action, id)
 	return c.JSON(fiber.Map{"ok": true})
 }
