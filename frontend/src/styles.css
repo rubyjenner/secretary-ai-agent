@@ -360,3 +360,7 @@ a.btn.small { padding: 4px 10px; font-size: 0.85rem; }
 
 .stafflink { margin: 12px 14px; font-size: .82rem; color: var(--muted); background: transparent; border: 1px dashed var(--line); }
 .stafflink:hover { color: var(--text); }
+
+.checklist { margin: 0 0 20px; padding: 14px 18px; border-radius: 16px; background: var(--accent-soft); border: 1px solid var(--line); max-width: 70ch; }
+.checklist ol { margin: 8px 0 0; padding-left: 22px; line-height: 1.8; }
+.checklist li.done { color: var(--muted); text-decoration: line-through; }

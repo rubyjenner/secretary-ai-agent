@@ -179,6 +179,17 @@ export function Overview() {
   return (
     <>
       <h1>ภาพรวม</h1>
+      {(qa.rows.length === 0 || mem.rows.filter((m) => m.status === "active").length === 0 || docs.rows.length === 0) && (
+        <div className="checklist">
+          <strong>เริ่มต้นใช้งานเลขา AI ของทีม</strong>
+          <ol>
+            <li className={qa.rows.length > 0 ? "done" : ""}>เพิ่มคำถาม-คำตอบที่ทีมถามบ่อย ที่เมนู <b>คลัง Q&A</b></li>
+            <li className={mem.rows.filter((m) => m.status === "active").length > 0 ? "done" : ""}>เชิญสมาชิก: พิมพ์ <b>เชิญสมาชิก</b> ใน LINE เลขา แล้วส่งรหัสให้เพื่อนร่วมทีม (ดูรายชื่อที่ <b>สมาชิกและทีม</b>)</li>
+            <li className={docs.rows.length > 0 ? "done" : ""}>เพิ่มเอกสาร แคมเปญ หรือการอบรมที่อยากให้เลขาตอบ</li>
+            <li>ลองถามเลขาใน LINE ด้วยคำพูดปกติ ถ้าตอบไม่ได้ จะขึ้นที่ <b>คำถามที่ตอบไม่ได้</b></li>
+          </ol>
+        </div>
+      )}
       <p className="lead">ข้อมูลในหน้านี้เห็นได้เฉพาะทีมของคุณ</p>
       <ul className="stats">
         <li><strong>{qa.rows.length}</strong><span>คำถามในคลัง</span></li>

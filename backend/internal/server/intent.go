@@ -273,14 +273,35 @@ var secQuick = []linebot.QuickReply{
 // secretaryMessages wraps secretaryReply and adds the menu buttons under replies that leave the
 // person with nothing to tap (menu, greeting, "no answer", "which one").
 func (s *Server) secretaryMessages(ctx context.Context, clientID, userID, text string) []linebot.Message {
-	texts := s.secretaryReply(ctx, clientID, userID, text)
+	return s.withButtons(ctx, clientID, userID, s.secretaryReply(ctx, clientID, userID, text))
+}
+
+// secOwnerQuick adds the two admin shortcuts, so an owner never has to remember the words.
+var secOwnerQuick = []linebot.QuickReply{
+	{Label: "เมนู", Text: "เมนู"},
+	{Label: "เข้าเว็บ", Text: "เข้าเว็บ"},
+	{Label: "เชิญสมาชิก", Text: "เชิญสมาชิก"},
+}
+
+// withButtons turns reply texts into messages, with quick-reply buttons under the last one when it
+// leaves the person with nothing to tap. Owners also get the admin shortcuts.
+func (s *Server) withButtons(ctx context.Context, clientID, userID string, texts []string) []linebot.Message {
 	if len(texts) == 0 {
 		return nil
+	}
+	quick := secQuick
+	if last := texts[len(texts)-1]; wantsButtons(last) {
+		var isOwner bool
+		if err := s.db.QueryRow(ctx,
+			`SELECT EXISTS (SELECT 1 FROM clients WHERE id = $1 AND owner_line_user_id = $2)`,
+			clientID, userID).Scan(&isOwner); err == nil && isOwner {
+			quick = secOwnerQuick
+		}
 	}
 	msgs := make([]linebot.Message, 0, len(texts))
 	for i, t := range texts {
 		if i == len(texts)-1 && wantsButtons(t) {
-			msgs = append(msgs, linebot.TextQuick(t, secQuick...))
+			msgs = append(msgs, linebot.TextQuick(t, quick...))
 		} else {
 			msgs = append(msgs, linebot.Text(t))
 		}
@@ -289,7 +310,7 @@ func (s *Server) secretaryMessages(ctx context.Context, clientID, userID, text s
 }
 
 func wantsButtons(t string) bool {
-	for _, p := range []string{msgSecMenu, msgSecNoAnswer, msgSecGreeting, msgSecThanks, msgSecAskWhich, msgSecWelcomeMember} {
+	for _, p := range []string{msgSecMenu, msgSecNoAnswer, msgSecGreeting, msgSecThanks, msgSecAskWhich, msgSecWelcomeMember, msgSecWelcomeOwner} {
 		if strings.HasPrefix(t, p) {
 			return true
 		}

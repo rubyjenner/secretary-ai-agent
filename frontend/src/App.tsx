@@ -198,10 +198,15 @@ export default function App() {
             </section>
           ))}
         </nav>
-        {!staff && group.key === "store" && (
-          <button type="button" className="stafflink" onClick={() => setPage("requests")}>
-            สำหรับทีมงาน: เข้าสู่ระบบ
-          </button>
+        {!staff && !owner && group.key === "store" && (
+          <>
+            <button type="button" className="stafflink" onClick={() => setPage("overview")}>
+              เป็นลูกค้าแล้ว? วิธีเข้าจัดการเลขาของทีม
+            </button>
+            <button type="button" className="stafflink" onClick={() => setPage("requests")}>
+              สำหรับทีมงาน: เข้าสู่ระบบ
+            </button>
+          </>
         )}
       </aside>
 

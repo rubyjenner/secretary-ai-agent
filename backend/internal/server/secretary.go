@@ -44,6 +44,8 @@ var inviteRe = regexp.MustCompile(`^[A-HJ-NP-Z2-9]{8}$`)
 // Draft wording: to be reviewed with the partner.
 const (
 	msgSecWelcomeMember   = "สวัสดีค่ะ เลขา AI พร้อมช่วยแล้วค่ะ พิมพ์คำถามที่ทีมมักถามได้เลย หรือพิมพ์ เมนู เพื่อดูสิ่งที่ใช้ได้ทั้งหมด"
+	msgSecWelcomeOwner    = "ยินดีต้อนรับค่ะ คุณเป็นผู้ดูแลของทีมนี้ เริ่มใช้งานได้ใน 3 ขั้น\n1) พิมพ์ \"เข้าเว็บ\" เพื่อเปิดหน้าตั้งค่าเลขา (ใส่ Q&A แคมเปญ เอกสาร)\n2) พิมพ์ \"เชิญสมาชิก\" เพื่อสร้างรหัสให้คนในทีม\n3) ลองถามคำถามในแชตนี้ได้เลย หรือพิมพ์ \"เมนู\""
+	msgSecMenuOwner       = "\n\nสำหรับผู้ดูแล\n• เข้าเว็บ : เปิดหน้าตั้งค่าเลขา\n• เชิญสมาชิก : สร้างรหัสเชิญ"
 	msgSecNotMember       = "คุณยังไม่ได้เป็นสมาชิกของทีมนี้ค่ะ ถ้าได้รับรหัสเชิญ (8 ตัวอักษร) จากผู้ดูแล ส่งรหัสนั้นมาในแชตนี้ได้เลย"
 	msgSecBadCode         = "รหัสเชิญไม่ถูกต้อง หมดอายุ หรือถูกใช้ไปแล้วค่ะ ขอรหัสใหม่จากผู้ดูแลนะคะ"
 	msgSecAlreadyMember   = "คุณเป็นสมาชิกของทีมนี้อยู่แล้วค่ะ พิมพ์คำถามได้เลย"
@@ -97,7 +99,7 @@ func (s *Server) handleSecretary(clientID, token string, events []lineEvent) {
 		var replies []linebot.Message
 		switch {
 		case ev.Type == "follow":
-			replies = textMessages(s.secretaryWelcome(ctx, clientID, ev.Source.UserID)...)
+			replies = s.withButtons(ctx, clientID, ev.Source.UserID, s.secretaryWelcome(ctx, clientID, ev.Source.UserID))
 		case ev.Type == "message" && ev.Message.Type == "text":
 			replies = s.secretaryMessages(ctx, clientID, ev.Source.UserID, strings.TrimSpace(ev.Message.Text))
 		case ev.Type == "message" && isFileMessage(ev.Message.Type):
@@ -117,7 +119,10 @@ func (s *Server) secretaryWelcome(ctx context.Context, clientID, userID string) 
 		log.Printf("secretary welcome: %v", err)
 		return []string{msgSecError}
 	}
-	if u.role == roleOwner || u.role == roleMember {
+	if u.role == roleOwner {
+		return []string{msgSecWelcomeOwner}
+	}
+	if u.role == roleMember {
 		return []string{msgSecWelcomeMember}
 	}
 	return []string{msgSecNotMember}
@@ -176,6 +181,9 @@ func (s *Server) secretaryReply(ctx context.Context, clientID, userID, text stri
 	cmd := qamatch.Normalize(text)
 	switch {
 	case cmd == "เมนู" || cmd == "menu" || cmd == "help" || cmd == "ช่วยเหลือ":
+		if u.role == roleOwner {
+			return []string{msgSecMenu + msgSecMenuOwner}
+		}
 		return []string{msgSecMenu}
 	case cmd == "qa":
 		return []string{msgSecQAHelp}
@@ -189,12 +197,12 @@ func (s *Server) secretaryReply(ctx context.Context, clientID, userID, text stri
 		return s.applicationsReply(ctx, clientID, userID)
 	case cmd == "appointment":
 		return s.appointmentsReply(ctx, clientID, userID)
-	case cmd == "เข้าเว็บ":
+	case isLoginWord(cmd):
 		if u.role != roleOwner {
 			return []string{msgSecOwnerOnly}
 		}
 		return s.createLoginLink(ctx, clientID, userID)
-	case cmd == "เชิญสมาชิก":
+	case isInviteWord(cmd):
 		if u.role != roleOwner {
 			return []string{msgSecOwnerOnly}
 		}
@@ -379,4 +387,23 @@ func clip(s string) string {
 		return s
 	}
 	return string(r[:maxReplyRunes]) + "…"
+}
+
+// Whole-message words (after qamatch.Normalize) that mean "send me the web login link" / "make an
+// invite code". Only the owner gets either, so wider wording is safe: a member typing them just
+// hears that the command is for the team admin.
+func isLoginWord(cmd string) bool {
+	switch cmd {
+	case "เข้าเว็บ", "เข้าเว็บไซต์", "เปิดเว็บ", "ขอลิงก์เข้าเว็บ", "ลิงก์เข้าเว็บ", "ลิงค์เข้าเว็บ", "เว็บ", "เว็บไซต์", "เข้าสู่ระบบ", "ตั้งค่า", "จัดการ", "login", "admin", "แอดมิน", "หน้าเว็บ":
+		return true
+	}
+	return false
+}
+
+func isInviteWord(cmd string) bool {
+	switch cmd {
+	case "เชิญสมาชิก", "เชิญ", "เพิ่มสมาชิก", "สร้างรหัสเชิญ", "รหัสเชิญ", "ขอรหัสเชิญ", "เชิญคนเข้าทีม":
+		return true
+	}
+	return false
 }
