@@ -357,3 +357,6 @@ a.btn.small { padding: 4px 10px; font-size: 0.85rem; }
 .side, .topbar, .hero, .pkg, table, .form, .navgroup.open, .bellpanel, .help > div { -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
 :root[data-theme="light"] .hero, :root[data-theme="light"] .pkg, :root[data-theme="light"] table { border-color: rgba(255, 255, 255, .8); box-shadow: var(--shadow); }
 :root[data-theme="light"] .side { border-right: 1px solid rgba(255, 255, 255, .7); }
+
+.stafflink { margin: 12px 14px; font-size: .82rem; color: var(--muted); background: transparent; border: 1px dashed var(--line); }
+.stafflink:hover { color: var(--text); }

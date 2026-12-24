@@ -84,6 +84,7 @@ const pages: Record<string, () => JSX.Element> = {
 // Counts of things the team has to act on, shown as badges. Silent when not logged in.
 function useBadges() {
   const [badges, setBadges] = useState<Record<string, number>>({});
+  const [staff, setStaff] = useState(false);
   useEffect(() => {
     let stop = false;
     const load = async () => {
@@ -93,12 +94,15 @@ function useBadges() {
         next.requests = r.filter((x) => x.status === "creating_oa").length;
         // slips waiting for the team to check (also counts a slip sent again after a rejection)
         next.verifying = r.filter((x) => (x as { payment_status?: string | null }).payment_status === "verifying").length;
+        next.payments = next.verifying; // badge on the "การชำระเงิน" menu = slips waiting to be checked
+        if (!stop) setStaff(true);
         const s = await api<{ status: string; last_sender: string | null }[]>("/api/platform/support");
         next.support = s.filter((x) => x.status === "open" && x.last_sender !== "team").length;
         const v = await api<{ status: string }[]>("/api/platform/employee-viewers");
         next.employees = v.filter((x) => x.status === "pending").length;
       } catch {
         /* not logged in or backend down: no badges */
+        if (!stop) setStaff(false);
       }
       if (!stop) setBadges(next);
     };
@@ -109,8 +113,16 @@ function useBadges() {
       clearInterval(t);
     };
   }, []);
-  return badges;
+  return { badges, staff };
 }
+
+// What each badge number means, shown on hover (a first-time admin sees only a number otherwise).
+const badgeHint: Record<string, string> = {
+  requests: "คำขอที่ชำระแล้วและรอผูก LINE OA เลขา",
+  payments: "สลิปที่ลูกค้าส่งมาและรอตรวจยอด",
+  support: "ข้อความจากลูกค้าที่ยังไม่ได้ตอบ",
+  employees: "คนที่ขอสิทธิ์ดูข้อมูลพนักงาน รออนุมัติ",
+};
 
 // Rings when something new needs the team: a slip to check, a request waiting for its OA,
 // or a message to the team. Stays quiet on the first load and when nothing grew.
@@ -133,7 +145,18 @@ function useBell(badges: Record<string, number>, active: boolean) {
 export default function App() {
   // A login link from the bot opens the client area straight away.
   const [page, setPage] = useState(() => (window.location.hash.startsWith("#login=") ? "overview" : "store"));
-  const badges = useBadges();
+  const { badges, staff } = useBadges();
+  const [owner, setOwner] = useState(false);
+  useEffect(() => {
+    let stop = false;
+    const check = () => api("/api/client/me").then(() => !stop && setOwner(true)).catch(() => !stop && setOwner(false));
+    check();
+    const timer = setInterval(check, 10000);
+    return () => {
+      stop = true;
+      clearInterval(timer);
+    };
+  }, []);
   const [bell, setBell] = useState(bellEnabled);
   const theme = useTheme();
   const lang = useLang();
@@ -159,7 +182,7 @@ export default function App() {
         </div>
 
         <nav aria-label="เมนูหลัก">
-          {groups.map((g) => (
+          {groups.filter((g) => g.key === "store" || g.key === group.key || (g.key === "platform" && staff) || (g.key === "client" && owner)).map((g) => (
             <section key={g.key} className={`navgroup ${g.key === group.key ? "open" : ""}`}>
               <div className="navtitle">
                 <span>{g.title}</span>
@@ -169,12 +192,17 @@ export default function App() {
                 <button key={n.key} className={n.key === page ? "active" : ""} onClick={() => setPage(n.key)}>
                   <Icon name={n.icon} />
                   <span>{n.label}</span>
-                  {badges[n.key] ? <b className="badge" title="มีเรื่องที่ต้องทำ">{badges[n.key]}</b> : null}
+                  {badges[n.key] ? <b className="badge" title={badgeHint[n.key] ?? "มีเรื่องที่ต้องทำ"}>{badges[n.key]}</b> : null}
                 </button>
               ))}
             </section>
           ))}
         </nav>
+        {!staff && group.key === "store" && (
+          <button type="button" className="stafflink" onClick={() => setPage("requests")}>
+            สำหรับทีมงาน: เข้าสู่ระบบ
+          </button>
+        )}
       </aside>
 
       <div className="content">
@@ -183,7 +211,7 @@ export default function App() {
             {group.title} <i>›</i> <strong>{item.label}</strong>
           </span>
           <div className="tools">
-            {(
+            {staff && (
               <button
                 type="button"
                 className={`iconbtn ${bell ? "" : "off"}`}
