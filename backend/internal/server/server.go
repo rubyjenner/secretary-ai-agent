@@ -79,7 +79,7 @@ func New(cfg config.Config, pool *pgxpool.Pool, masterKey []byte) *fiber.App {
 	client.Delete("/qa/:id", s.deleteQA)
 	client.Get("/members", s.listMembers)
 	client.Post("/members/:id/status", s.setMemberStatus)
-	client.Post("/members/:id/admin", s.requireOwnerSession, s.setMemberAdmin)
+	client.Post("/members/:id/admin", s.setMemberAdmin)
 	client.Get("/documents", s.listClientDocs)
 	client.Post("/documents", s.createClientDoc)
 	client.Get("/documents/central", s.listCentralForClient)

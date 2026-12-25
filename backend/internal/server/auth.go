@@ -10,10 +10,11 @@ import (
 )
 
 const (
-	localClientID = "client_id"
-	localAdminID  = "admin_id"
-	sessionCookie = "session"
-	sessionTTL    = 8 * time.Hour
+	localClientID    = "client_id"
+	localClientOwner = "client_is_owner"
+	localAdminID     = "admin_id"
+	sessionCookie    = "session"
+	sessionTTL       = 8 * time.Hour
 )
 
 // requirePlatform guards the platform admin API: a valid session cookie for an

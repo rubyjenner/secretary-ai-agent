@@ -258,7 +258,7 @@ type memberItem struct {
 	Team     *string `json:"team"`
 	Position *string `json:"position"`
 	Status   string  `json:"status"`
-	IsAdmin  bool    `json:"is_admin"` // co-admin ("ผู้ดูแลร่วม")
+	IsAdmin  bool    `json:"is_admin"`
 }
 
 // listMembers: people who joined this client's secretary OA with an invite code.
@@ -284,6 +284,39 @@ func (s *Server) listMembers(c *fiber.Ctx) error {
 	return c.JSON(items)
 }
 
+// setMemberAdmin: only the owner can make a member a co-admin or take it back. A co-admin
+// cannot promote anyone, including themselves.
+func (s *Server) setMemberAdmin(c *fiber.Ctx) error {
+	if !clientIsOwner(c) {
+		return fiber.NewError(fiber.StatusForbidden, "เฉพาะเจ้าของทีมเท่านั้นที่ตั้งผู้ดูแลร่วมได้")
+	}
+	id := c.Params("id")
+	if _, err := uuid.Parse(id); err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, "invalid id")
+	}
+	var in struct {
+		IsAdmin bool `json:"is_admin"`
+	}
+	if err := c.BodyParser(&in); err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, "invalid body")
+	}
+	tag, err := s.db.Exec(c.Context(),
+		`UPDATE members SET is_admin = $3 WHERE id = $1 AND client_id = $2 AND status = 'active'`,
+		id, clientID(c), in.IsAdmin)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return fiber.NewError(fiber.StatusNotFound, "not found")
+	}
+	action := "member_admin_off"
+	if in.IsAdmin {
+		action = "member_admin_on"
+	}
+	s.auditClient(c.Context(), clientID(c).String(), action, id)
+	return c.JSON(fiber.Map{"ok": true})
+}
+
 // setMemberStatus lets the owner switch a member off (they stay in the list but the bot
 // refuses them, and a new invite code does not bring them back) or on again.
 func (s *Server) setMemberStatus(c *fiber.Ctx) error {
@@ -297,12 +330,8 @@ func (s *Server) setMemberStatus(c *fiber.Ctx) error {
 	if err := c.BodyParser(&in); err != nil || (in.Status != "active" && in.Status != "disabled") {
 		return fiber.NewError(fiber.StatusBadRequest, "status must be active or disabled")
 	}
-	// Switching a member off also takes the co-admin flag away, so turning them on again later
-	// never silently gives the web access back. A co-admin cannot touch another co-admin.
 	tag, err := s.db.Exec(c.Context(),
-		`UPDATE members SET status = $3, is_admin = CASE WHEN $3 = 'disabled' THEN false ELSE is_admin END
-		  WHERE id = $1 AND client_id = $2 AND ($4 OR NOT is_admin)`,
-		id, clientID(c), in.Status, isOwnerSession(c))
+		`UPDATE members SET status = $3 WHERE id = $1 AND client_id = $2`, id, clientID(c), in.Status)
 	if err != nil {
 		return err
 	}
@@ -310,37 +339,5 @@ func (s *Server) setMemberStatus(c *fiber.Ctx) error {
 		return fiber.NewError(fiber.StatusNotFound, "not found")
 	}
 	s.auditClient(c.Context(), clientID(c).String(), "member_"+in.Status, id)
-	return c.JSON(fiber.Map{"ok": true})
-}
-
-// setMemberAdmin: the owner makes an active member a co-admin ("ผู้ดูแลร่วม") or takes it away.
-// Route is owner-only (requireOwnerSession). A co-admin can open the team web page like the owner,
-// but cannot create co-admins or invite members.
-func (s *Server) setMemberAdmin(c *fiber.Ctx) error {
-	id := c.Params("id")
-	if _, err := uuid.Parse(id); err != nil {
-		return fiber.NewError(fiber.StatusBadRequest, "invalid id")
-	}
-	var in struct {
-		IsAdmin *bool `json:"is_admin"`
-	}
-	if err := c.BodyParser(&in); err != nil || in.IsAdmin == nil {
-		return fiber.NewError(fiber.StatusBadRequest, "is_admin must be true or false")
-	}
-	// Only an active member can be made co-admin; removing the flag always works.
-	tag, err := s.db.Exec(c.Context(),
-		`UPDATE members SET is_admin = $3 WHERE id = $1 AND client_id = $2 AND (NOT $3 OR status = 'active')`,
-		id, clientID(c), *in.IsAdmin)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return fiber.NewError(fiber.StatusNotFound, "ไม่พบสมาชิก หรือสมาชิกยังไม่ได้เปิดใช้งาน")
-	}
-	action := "coadmin_off"
-	if *in.IsAdmin {
-		action = "coadmin_on"
-	}
-	s.auditClient(c.Context(), clientID(c).String(), action, id)
 	return c.JSON(fiber.Map{"ok": true})
 }
