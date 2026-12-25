@@ -7,16 +7,17 @@
 
 ## ก่อนเริ่ม (คุณทำ ครั้งเดียว)
 1. push โค้ด แล้ว Deploy ทั้ง backend และ secretary-web บน Render จน Live
-2. เพิ่มคอลัมน์ผู้ดูแลร่วมในฐานข้อมูล Render (ไฟล์อยู่ใน `backend\migrations\014_member_admin.sql`):
+2. เพิ่มคอลัมน์ในฐานข้อมูล Render (รันสองไฟล์ ครั้งเดียว):
    ```
    $env:PGCLIENTENCODING = "UTF8"
    psql "ลิงก์ External Database URL" -f backend\migrations\014_member_admin.sql
+   psql "ลิงก์ External Database URL" -f backend\migrations\015_owner_claim.sql
    ```
-   (รันจากโฟลเดอร์โปรเจกต์ ถ้าอยู่ใน backend ให้ใช้ `migrations\014_member_admin.sql`)
-3. ตั้งเพื่อนเป็นเจ้าของทีม tom (ตอนนี้ทีม tom ไม่มีเจ้าของ จึงไม่มีใครได้ลิงก์เข้าเว็บ)
-   - ดูสมาชิกของทีม tom: `SELECT left(m.line_user_id,6) AS uid, m.name, m.status FROM members m JOIN clients c ON c.id = m.client_id WHERE c.name = 'tom';`
-   - ถ้ามีแถวเดียวและเป็นเพื่อน ให้รัน: `UPDATE clients SET owner_line_user_id = (SELECT line_user_id FROM members m WHERE m.client_id = clients.id AND m.status = 'active' LIMIT 1) WHERE name = 'tom' AND owner_line_user_id IS NULL;` ต้องได้ `UPDATE 1`
-   - ถ้ามีหลายแถวหรือไม่แน่ใจ ให้เพื่อนส่งข้อความใน OA เลขาแล้วบอกผม
+   (รันจากโฟลเดอร์โปรเจกต์ ถ้าอยู่ใน backend ให้ตัด `backend\` ออก)
+3. ตั้งเพื่อนเป็นเจ้าของทีม tom (ไม่ต้องใช้ SQL)
+   - เข้าเว็บในฐานะทีมงาน → หน้า "ลูกค้า" → แถว tom → กด "สร้างรหัสเจ้าของทีม"
+   - ส่งรหัส 8 ตัวให้เพื่อน แล้วให้เพื่อนพิมพ์รหัสนั้นใน LINE OA เลขาของทีม tom (`@459uvnwi`) ภายใน 24 ชม.
+   - เพื่อนจะได้ข้อความ "คุณเป็นเจ้าของทีมนี้แล้ว" (ถ้าเพื่อนเคยเข้าทีมเป็นสมาชิกอยู่ ก็ใช้วิธีนี้ได้เหมือนกัน)
 4. เพื่อนลบเพื่อน OA `@459uvnwi` แล้วเพิ่มใหม่ จะได้ข้อความต้อนรับของผู้ดูแล พร้อมปุ่ม เมนู / เข้าเว็บ / เชิญสมาชิก
 
 ## ขั้นตอน (ทำตามลำดับ)

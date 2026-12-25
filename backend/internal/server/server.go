@@ -106,6 +106,7 @@ func New(cfg config.Config, pool *pgxpool.Pool, masterKey []byte) *fiber.App {
 	platform.Get("/activity", s.listActivity)
 	platform.Get("/clients", s.listClients)
 	platform.Post("/clients/:id/channel", s.attachChannel)
+	platform.Post("/clients/:id/owner-code", s.createOwnerCode)
 	platform.Post("/clients/:id/richmenu", s.installClientMenu)
 	platform.Get("/settings/payment", s.getPaymentSettingsHandler)
 	platform.Put("/settings/payment", s.putPaymentSettings)

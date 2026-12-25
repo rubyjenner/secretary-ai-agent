@@ -14,7 +14,35 @@ type Row = {
   basic_id: string | null;
   created_at: string;
   payment_status: string | null;
+  has_owner: boolean;
 };
+
+// A team made by staff has no owner: staff make a code, the person sends it to the team's OA.
+function OwnerCode({ row }: { row: Row }) {
+  const [code, setCode] = useState("");
+  const [err, setErr] = useState("");
+  if (row.has_owner) return null;
+  const make = async () => {
+    setErr("");
+    try {
+      const r = await api<{ code: string }>(`/api/platform/clients/${row.id}/owner-code`, { method: "POST" });
+      setCode(r.code);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "สร้างรหัสไม่สำเร็จ");
+    }
+  };
+  return (
+    <div>
+      <span className="chip awaiting_payment">ยังไม่มีเจ้าของทีม</span>{" "}
+      {code ? (
+        <div className="hint">ให้ผู้ใช้ส่งรหัส <strong>{code}</strong> ใน LINE OA เลขาของทีมนี้ (ใช้ได้ 24 ชม.) แล้วเขาจะเป็นเจ้าของทีม</div>
+      ) : (
+        <button className="small" onClick={make}>สร้างรหัสเจ้าของทีม</button>
+      )}
+      {err && <div className="error">{err}</div>}
+    </div>
+  );
+}
 
 function useRows(path: string) {
   const [rows, setRows] = useState<Row[]>([]);
@@ -133,6 +161,7 @@ export function Requests() {
                 {r.basic_id && (r.status === "creating_oa" || r.status === "ready") && (
                   <button className="small" onClick={() => rebuildMenu(r)}>สร้างเมนูใหม่</button>
                 )}
+                {r.basic_id && <OwnerCode row={r} />}
               </td>
             </tr>
           ))}
@@ -166,10 +195,10 @@ export function Clients() {
       <p className="lead">ลูกค้าที่ใช้งานอยู่ และ LINE OA เลขาของแต่ละราย</p>
       {error && <p className="todo">{error}</p>}
       <table>
-        <thead><tr><th>ลูกค้า</th><th>แพ็กเกจ</th><th>LINE OA เลขา</th></tr></thead>
+        <thead><tr><th>ลูกค้า</th><th>แพ็กเกจ</th><th>LINE OA เลขา</th><th>เจ้าของทีม</th></tr></thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.id}><td>{r.name}</td><td>{r.package ?? "-"}</td><td>{r.basic_id ?? "-"}</td></tr>
+            <tr key={r.id}><td>{r.name}</td><td>{r.package ?? "-"}</td><td>{r.basic_id ?? "-"}</td><td>{r.has_owner ? "มีแล้ว" : <OwnerCode row={r} />}</td></tr>
           ))}
         </tbody>
       </table>

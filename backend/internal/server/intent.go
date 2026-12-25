@@ -307,7 +307,7 @@ func (s *Server) withButtons(ctx context.Context, clientID, userID string, texts
 }
 
 func wantsButtons(t string) bool {
-	for _, p := range []string{msgSecMenu, msgSecNoAnswer, msgSecGreeting, msgSecThanks, msgSecAskWhich, msgSecWelcomeMember, msgSecWelcomeOwner} {
+	for _, p := range []string{msgSecMenu, msgSecNoAnswer, msgSecGreeting, msgSecThanks, msgSecAskWhich, msgSecWelcomeMember, msgSecWelcomeOwner, msgSecOwnerClaimed} {
 		if strings.HasPrefix(t, p) {
 			return true
 		}

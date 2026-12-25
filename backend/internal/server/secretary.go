@@ -46,6 +46,7 @@ const (
 	msgSecWelcomeMember   = "สวัสดีค่ะ เลขา AI พร้อมช่วยแล้วค่ะ พิมพ์คำถามที่ทีมมักถามได้เลย หรือพิมพ์ เมนู เพื่อดูสิ่งที่ใช้ได้ทั้งหมด"
 	msgSecWelcomeOwner    = "ยินดีต้อนรับค่ะ คุณเป็นผู้ดูแลของทีมนี้ เริ่มใช้งานได้ใน 3 ขั้น\n1) พิมพ์ \"เข้าเว็บ\" เพื่อเปิดหน้าตั้งค่าเลขา (ใส่ Q&A แคมเปญ เอกสาร)\n2) พิมพ์ \"เชิญสมาชิก\" เพื่อสร้างรหัสให้คนในทีม\n3) ลองถามคำถามในแชตนี้ได้เลย หรือพิมพ์ \"เมนู\""
 	msgSecMenuOwner       = "\n\nสำหรับผู้ดูแล\n• เข้าเว็บ : เปิดหน้าตั้งค่าเลขา\n• เชิญสมาชิก : สร้างรหัสเชิญ"
+	msgSecOwnerClaimed    = "คุณเป็นเจ้าของทีมนี้แล้วค่ะ พิมพ์ \"เข้าเว็บ\" เพื่อเปิดหน้าตั้งค่า หรือ \"เชิญสมาชิก\" เพื่อสร้างรหัสให้ทีม"
 	msgSecNotMember       = "คุณยังไม่ได้เป็นสมาชิกของทีมนี้ค่ะ ถ้าได้รับรหัสเชิญ (8 ตัวอักษร) จากผู้ดูแล ส่งรหัสนั้นมาในแชตนี้ได้เลย"
 	msgSecBadCode         = "รหัสเชิญไม่ถูกต้อง หมดอายุ หรือถูกใช้ไปแล้วค่ะ ขอรหัสใหม่จากผู้ดูแลนะคะ"
 	msgSecAlreadyMember   = "คุณเป็นสมาชิกของทีมนี้อยู่แล้วค่ะ พิมพ์คำถามได้เลย"
@@ -168,6 +169,13 @@ func (s *Server) secretaryReply(ctx context.Context, clientID, userID, text stri
 	if err != nil {
 		log.Printf("secretary user: %v", err)
 		return []string{msgSecError}
+	}
+
+	// A code from staff for a team with no owner makes the sender the owner.
+	if code := strings.ToUpper(strings.TrimSpace(text)); inviteRe.MatchString(code) && (u.role == roleNone || u.role == roleMember) {
+		if reply := s.claimOwner(ctx, clientID, userID, code); reply != nil {
+			return reply
+		}
 	}
 
 	switch u.role {
@@ -411,4 +419,21 @@ func isInviteWord(cmd string) bool {
 		return true
 	}
 	return false
+}
+
+// claimOwner: nil means "not an owner code", so the text goes on to the normal invite-code flow.
+func (s *Server) claimOwner(ctx context.Context, clientID, userID, code string) []string {
+	tag, err := s.db.Exec(ctx,
+		`UPDATE clients SET owner_line_user_id = $2, owner_claim_code = NULL, owner_claim_expires = NULL
+		  WHERE id = $1 AND owner_line_user_id IS NULL AND owner_claim_code = $3 AND owner_claim_expires > now()`,
+		clientID, userID, code)
+	if err != nil {
+		log.Printf("claim owner: %v", err)
+		return nil
+	}
+	if tag.RowsAffected() == 0 {
+		return nil
+	}
+	log.Printf("owner set for client %s", clientID)
+	return []string{msgSecOwnerClaimed}
 }

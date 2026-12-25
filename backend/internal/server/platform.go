@@ -29,13 +29,16 @@ type clientRow struct {
 	CreatedAt time.Time `json:"created_at"`
 	// PaymentStatus is the latest payment of the request (pending, verifying, paid...).
 	PaymentStatus *string `json:"payment_status"`
+	// HasOwner is false for a team made by staff: nobody can get the web login link yet.
+	HasOwner bool `json:"has_owner"`
 }
 
 // whereClause must be a constant fragment written in this file (never user input).
 func (s *Server) queryClients(ctx context.Context, whereClause string) ([]clientRow, error) {
 	rows, err := s.db.Query(ctx,
 		`SELECT c.id::text, c.name, c.owner_name, c.expected_members, p.name, c.status, lc.basic_id, c.created_at,
-		        (SELECT pay.status FROM payments pay WHERE pay.client_id = c.id ORDER BY pay.created_at DESC LIMIT 1)
+		        (SELECT pay.status FROM payments pay WHERE pay.client_id = c.id ORDER BY pay.created_at DESC LIMIT 1),
+		        c.owner_line_user_id IS NOT NULL
 		   FROM clients c
 		   LEFT JOIN packages p ON p.id = c.package_id
 		   LEFT JOIN line_channels lc ON lc.client_id = c.id AND lc.kind = 'client' `+
@@ -48,12 +51,36 @@ func (s *Server) queryClients(ctx context.Context, whereClause string) ([]client
 	out := []clientRow{}
 	for rows.Next() {
 		var r clientRow
-		if err := rows.Scan(&r.ID, &r.Name, &r.Owner, &r.Members, &r.Package, &r.Status, &r.BasicID, &r.CreatedAt, &r.PaymentStatus); err != nil {
+		if err := rows.Scan(&r.ID, &r.Name, &r.Owner, &r.Members, &r.Package, &r.Status, &r.BasicID, &r.CreatedAt, &r.PaymentStatus, &r.HasOwner); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// createOwnerCode gives staff a one-time code for a team that has no owner. The person who sends
+// the code to the team's own secretary OA becomes the owner (see claimOwner). A team that already
+// has an owner never gets a code, so an owner cannot be replaced this way.
+func (s *Server) createOwnerCode(c *fiber.Ctx) error {
+	id := c.Params("id")
+	if _, err := uuid.Parse(id); err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, "invalid client id")
+	}
+	code, err := newInviteCode()
+	if err != nil {
+		return err
+	}
+	tag, err := s.db.Exec(c.Context(),
+		`UPDATE clients SET owner_claim_code = $2, owner_claim_expires = now() + interval '24 hours'
+		  WHERE id = $1 AND owner_line_user_id IS NULL`, id, code)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return fiber.NewError(fiber.StatusConflict, "ทีมนี้มีเจ้าของแล้ว หรือไม่พบทีม")
+	}
+	return c.JSON(fiber.Map{"code": code, "hours": 24})
 }
 
 // listRequests: every request with its status, for the progress track.
