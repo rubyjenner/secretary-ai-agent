@@ -152,7 +152,7 @@ export function Requests() {
                   {r.status === "creating_oa" && r.basic_id && (
                     <span className="hint">ผูก OA แล้ว ({r.basic_id}) รอยืนยันยอดก่อนส่งมอบ</span>
                   )}
-                  {r.basic_id && !r.has_owner && <span className="chip awaiting_payment">ยังไม่มีเจ้าของทีม</span>}
+                  {r.basic_id && (r.has_owner ? <span className="chip ready">มีเจ้าของทีมแล้ว</span> : <span className="chip awaiting_payment">ยังไม่มีเจ้าของทีม</span>)}
                 </div>
               </td>
               <td className="actions">
