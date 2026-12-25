@@ -180,6 +180,7 @@ export function Store() {
   const [code, setCode] = useSaved("code", "");
   const [tracked, setTracked] = useState<Tracked | null>(null);
   const [trackError, setTrackError] = useState("");
+  const [oa1, setOa1] = useState(""); // storefront OA add-friend ID, shown after a request is sent
 
   useEffect(() => {
     api<Pkg[]>("/api/public/packages")
@@ -190,6 +191,31 @@ export function Store() {
       })
       .catch(() => setLoadError(t("เชื่อมต่อ backend ไม่ได้ ตรวจสอบว่า docker compose รันอยู่")));
   }, []);
+
+  useEffect(() => {
+    api<{ basic_id: string }>("/api/public/storefront").then((r) => setOa1(r.basic_id || "")).catch(() => {});
+  }, []);
+
+  // Quiet refresh: keeps the last status on screen if one request fails (e.g. the server is waking up).
+  const refresh = async (c: string) => {
+    try {
+      setTracked(await api<Tracked>(`/api/public/requests/${c}`));
+    } catch {
+      /* keep what is on screen */
+    }
+  };
+
+  // The status updates by itself (payment confirmed, OA bound) without a manual refresh.
+  // Every 8 s while the tab is visible; stops once the service is ready.
+  useEffect(() => {
+    if (!tracked || tracked.status === "ready") return;
+    const c = (created?.request_code || code).trim().toUpperCase();
+    if (c.length !== 6) return;
+    const id = window.setInterval(() => {
+      if (!document.hidden) refresh(c);
+    }, 8000);
+    return () => window.clearInterval(id);
+  }, [tracked?.status, created?.request_code, code]);
 
   const track = async (c: string) => {
     setTrackError("");
@@ -301,6 +327,12 @@ export function Store() {
           <p className="hint">{t("รหัสคำขอของคุณ (เก็บไว้ติดตามสถานะ)")}</p>
           <p className="code">{created.request_code}</p>
           <p>{t("ยอดชำระ")}{" "}{baht(created.amount_satang)}{" "}{t("· ส่งรหัสนี้ใน LINE OA ตัวแรกเพื่อติดตามสถานะได้เลย")}</p>
+          {oa1 && tracked?.status !== "ready" && (
+            <p>
+              <a className="btn" href={`https://line.me/R/ti/p/${oa1}`} target="_blank" rel="noreferrer">{t("เพิ่มเพื่อน LINE OA หน้าร้าน {0}", oa1)}</a>
+              <span className="hint">{" "}{t("แล้วส่งรหัสคำขอข้างบนในแชต เพื่อผูกบัญชี LINE ของคุณเป็นเจ้าของทีม")}</span>
+            </p>
+          )}
           {tracked && needsPay(tracked) && <PayQR code={created.request_code} amount={created.amount_satang} />}
           {tracked && (needsPay(tracked) || tracked.payment_status === "verifying") && (
             <SlipUpload code={created.request_code} pending={!!tracked.slip_pending} onSent={() => track(created.request_code)} />

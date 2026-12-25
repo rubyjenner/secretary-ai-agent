@@ -302,3 +302,15 @@ func (s *Server) paymentPayloadFor(ctx context.Context, code string) (string, bo
 	}
 	return payload, true, nil
 }
+
+// storefrontInfo: GET /api/public/storefront — the storefront OA's add-friend ID, so the web page
+// can tell customers where to send their request code. Public on purpose (it is the OA's public ID).
+func (s *Server) storefrontInfo(c *fiber.Ctx) error {
+	var basicID string
+	err := s.db.QueryRow(c.Context(),
+		`SELECT COALESCE(basic_id, '') FROM line_channels WHERE kind = 'storefront' AND active ORDER BY created_at LIMIT 1`).Scan(&basicID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	return c.JSON(fiber.Map{"basic_id": basicID})
+}

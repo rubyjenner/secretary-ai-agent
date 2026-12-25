@@ -53,6 +53,7 @@ func New(cfg config.Config, pool *pgxpool.Pool, masterKey []byte) *fiber.App {
 	// Storefront (public, no login, rate limited): packages, request the service, track a request.
 	public := app.Group("/api/public", limiter.New(limiter.Config{Max: 30, Expiration: time.Minute}))
 	public.Get("/packages", s.listPackages)
+	public.Get("/storefront", s.storefrontInfo)
 	public.Post("/requests", s.createRequest)
 	public.Get("/requests/:code", s.requestStatus)
 	public.Get("/requests/:code/payment", s.requestPayment)
