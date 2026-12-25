@@ -32,15 +32,14 @@ function OwnerCode({ row }: { row: Row }) {
     }
   };
   return (
-    <div>
-      <span className="chip awaiting_payment">ยังไม่มีเจ้าของทีม</span>{" "}
+    <>
       {code ? (
         <div className="hint">ให้ผู้ใช้ส่งรหัส <strong>{code}</strong> ใน LINE OA เลขาของทีมนี้ (ใช้ได้ 24 ชม.) แล้วเขาจะเป็นเจ้าของทีม</div>
       ) : (
         <button className="small" onClick={make}>สร้างรหัสเจ้าของทีม</button>
       )}
       {err && <div className="error">{err}</div>}
-    </div>
+    </>
   );
 }
 
@@ -116,8 +115,7 @@ export function Requests() {
         <div className="action">
           <Icon name="alert" />
           <span>
-            มี <strong>{rows.filter((r) => r.status === "creating_oa").length}</strong> รายที่ส่งสลิปหรือชำระเงินแล้วและรอสร้าง LINE OA
-            กดปุ่ม "ผูก LINE OA" ที่แถวสีเน้นด้านล่าง
+            <strong>รอผูก LINE OA {rows.filter((r) => r.status === "creating_oa").length} ราย</strong> · กดปุ่ม “ผูก LINE OA” ที่แถวสีเน้นด้านล่าง
           </span>
         </div>
       ) : (
@@ -135,7 +133,7 @@ export function Requests() {
 
       <table>
         <thead>
-          <tr><th>ลูกค้า</th><th>ผู้ขอใช้บริการ</th><th>แพ็กเกจ</th><th>สมาชิก</th><th>สถานะ</th><th></th></tr>
+          <tr><th>ลูกค้า</th><th>ผู้ขอใช้บริการ</th><th>แพ็กเกจ</th><th className="num">สมาชิก</th><th>สถานะ</th><th className="actions">จัดการ</th></tr>
         </thead>
         <tbody>
           {rows.length === 0 && <tr><td colSpan={6} className="empty">ยังไม่มีคำขอ เมื่อลูกค้าขอใช้บริการจะแสดงที่นี่</td></tr>}
@@ -144,24 +142,29 @@ export function Requests() {
               <td>{r.name}</td>
               <td>{r.owner ?? "-"}</td>
               <td>{r.package ?? "-"}</td>
-              <td>{r.members ?? "-"}</td>
+              <td className="num">{r.members ?? "-"}</td>
               <td>
-                <span className={`chip ${r.status}`}>{statusLabel(r.status)}</span>
-                {(r.status === "creating_oa" || r.status === "ready") && r.payment_status && r.payment_status !== "paid" && (
-                  <div className="hint">{r.payment_status === "verifying" ? "ยังไม่ยืนยันยอด (รอตรวจสลิป)" : "สลิปไม่ผ่าน รอลูกค้าส่งใหม่"}</div>
-                )}
-                {r.status === "creating_oa" && r.basic_id && (
-                  <div className="hint">ผูก OA แล้ว ({r.basic_id}) รอยืนยันยอดก่อนส่งมอบให้ลูกค้า</div>
-                )}
+                <div className="cellstack">
+                  <span className={`chip ${r.status}`}>{statusLabel(r.status)}</span>
+                  {(r.status === "creating_oa" || r.status === "ready") && r.payment_status && r.payment_status !== "paid" && (
+                    <span className="hint">{r.payment_status === "verifying" ? "ยังไม่ยืนยันยอด (รอตรวจสลิป)" : "สลิปไม่ผ่าน รอลูกค้าส่งใหม่"}</span>
+                  )}
+                  {r.status === "creating_oa" && r.basic_id && (
+                    <span className="hint">ผูก OA แล้ว ({r.basic_id}) รอยืนยันยอดก่อนส่งมอบ</span>
+                  )}
+                  {r.basic_id && !r.has_owner && <span className="chip awaiting_payment">ยังไม่มีเจ้าของทีม</span>}
+                </div>
               </td>
-              <td>
-                {r.status === "creating_oa" && (
-                  <button className="primary small" onClick={() => setTarget(r)}>{r.basic_id ? "แก้ LINE OA" : "ผูก LINE OA"}</button>
-                )}
-                {r.basic_id && (r.status === "creating_oa" || r.status === "ready") && (
-                  <button className="small" onClick={() => rebuildMenu(r)}>สร้างเมนูใหม่</button>
-                )}
-                {r.basic_id && <OwnerCode row={r} />}
+              <td className="actions">
+                <div className="rowactions">
+                  {r.status === "creating_oa" && (
+                    <button className="primary small" onClick={() => setTarget(r)}>{r.basic_id ? "แก้ LINE OA" : "ผูก LINE OA"}</button>
+                  )}
+                  {r.basic_id && (r.status === "creating_oa" || r.status === "ready") && (
+                    <button className="small" onClick={() => rebuildMenu(r)}>สร้างเมนูใหม่</button>
+                  )}
+                  {r.basic_id && <OwnerCode row={r} />}
+                </div>
               </td>
             </tr>
           ))}

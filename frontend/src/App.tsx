@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { bellEnabled, ring, setBellEnabled } from "./bell";
+import { bellEnabled, onSoundReady, ring, setBellEnabled, soundReady } from "./bell";
 import { api } from "./api";
 import { Icon } from "./icons";
 import { setTheme, useTheme, type ThemeMode } from "./theme";
@@ -158,6 +158,8 @@ export default function App() {
     };
   }, []);
   const [bell, setBell] = useState(bellEnabled);
+  const [soundOk, setSoundOk] = useState(soundReady);
+  useEffect(() => onSoundReady(() => setSoundOk(true)), []);
   const theme = useTheme();
   const lang = useLang();
 
@@ -217,6 +219,7 @@ export default function App() {
           </span>
           <div className="tools">
             {staff && (
+              <>
               <button
                 type="button"
                 className={`iconbtn ${bell ? "" : "off"}`}
@@ -230,8 +233,10 @@ export default function App() {
                 aria-label="เสียงกระดิ่งเมื่อมีสลิปใหม่ คำขอใหม่ หรือข้อความถึงทีมงาน"
               >
                 <Icon name={bell ? "bell" : "bellOff"} size={19} />
-                {todo > 0 && <span className="ping" aria-hidden="true" />}
+                {todo > 0 && <b className="bellcount" aria-label={`${todo} รายการที่รอทำ`}>{todo > 99 ? "99+" : todo}</b>}
               </button>
+              {bell && !soundOk && <span className="soundhint">คลิกที่หน้าเว็บ 1 ครั้งเพื่อเปิดเสียง</span>}
+              </>
             )}
             <div className="seg" role="group" aria-label="ธีม">
               {(

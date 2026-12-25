@@ -364,3 +364,19 @@ a.btn.small { padding: 4px 10px; font-size: 0.85rem; }
 .checklist { margin: 0 0 20px; padding: 14px 18px; border-radius: 16px; background: var(--accent-soft); border: 1px solid var(--line); max-width: 70ch; }
 .checklist ol { margin: 8px 0 0; padding-left: 22px; line-height: 1.8; }
 .checklist li.done { color: var(--muted); text-decoration: line-through; }
+
+/* ตารางจัดการ: ปุ่มเรียงเป็นแถวเดียวชิดขวา ข้อความสถานะเรียงเป็นคอลัมน์ ไม่กระจาย */
+th.num, td.num { text-align: center; }
+th.actions { text-align: right; }
+td.actions { text-align: right; }
+td.actions button + button, td.actions a.btn + button { margin-left: 8px; }
+.cellstack { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.cellstack .hint { margin: 0; max-width: 30ch; }
+.rowactions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; align-items: center; white-space: normal; }
+.rowactions .hint, .rowactions .error { flex-basis: 100%; margin: 0; text-align: right; }
+.rowactions button { margin: 0; }
+
+/* กระดิ่ง: ตัวเลขจำนวนที่รอทำ (แทนจุดเหลืองที่ไม่บอกว่ากี่รายการ) และข้อความบอกให้คลิกเพื่อเปิดเสียง */
+.iconbtn .bellcount { position: absolute; top: -2px; right: -2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: #f0a91c; color: #2a1c00; font-size: .72rem; font-weight: 700; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--bg-mid); }
+:root[data-theme="light"] .iconbtn .bellcount { box-shadow: 0 0 0 2px #fff; }
+.soundhint { font-size: .8rem; color: var(--muted); max-width: 16ch; line-height: 1.2; }
