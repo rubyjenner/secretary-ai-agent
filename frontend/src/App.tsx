@@ -85,6 +85,7 @@ const pages: Record<string, () => JSX.Element> = {
 function useBadges() {
   const [badges, setBadges] = useState<Record<string, number>>({});
   const [staff, setStaff] = useState(false);
+  const [ready, setReady] = useState(false); // first check finished
   useEffect(() => {
     let stop = false;
     const load = async () => {
@@ -104,7 +105,10 @@ function useBadges() {
         /* not logged in or backend down: no badges */
         if (!stop) setStaff(false);
       }
-      if (!stop) setBadges(next);
+      if (!stop) {
+        setBadges(next);
+        setReady(true);
+      }
     };
     load();
     const t = setInterval(load, 10000);
@@ -113,7 +117,7 @@ function useBadges() {
       clearInterval(t);
     };
   }, []);
-  return { badges, staff };
+  return { badges, staff, ready };
 }
 
 // What each badge number means, shown on hover (a first-time admin sees only a number otherwise).
@@ -145,11 +149,15 @@ function useBell(badges: Record<string, number>, active: boolean) {
 export default function App() {
   // A login link from the bot opens the client area straight away.
   const [page, setPage] = useState(() => (window.location.hash.startsWith("#login=") ? "overview" : "store"));
-  const { badges, staff } = useBadges();
+  const { badges, staff, ready: staffReady } = useBadges();
   const [owner, setOwner] = useState(false);
+  const [ownerReady, setOwnerReady] = useState(false);
   useEffect(() => {
     let stop = false;
-    const check = () => api("/api/client/me").then(() => !stop && setOwner(true)).catch(() => !stop && setOwner(false));
+    const check = () => api("/api/client/me")
+      .then(() => !stop && setOwner(true))
+      .catch(() => !stop && setOwner(false))
+      .finally(() => !stop && setOwnerReady(true));
     check();
     const timer = setInterval(check, 10000);
     return () => {
@@ -200,7 +208,7 @@ export default function App() {
             </section>
           ))}
         </nav>
-        {!staff && !owner && group.key === "store" && (
+        {staffReady && ownerReady && !staff && !owner && group.key === "store" && (
           <div className="sidefoot">
             <button type="button" onClick={() => setPage("overview")}>
               <Icon name="chat" size={16} />
