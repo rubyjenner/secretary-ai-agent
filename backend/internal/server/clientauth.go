@@ -208,9 +208,13 @@ func (s *Server) requireClient(c *fiber.Ctx) error {
 		}
 	}
 	c.Locals(localClientOwner, isOwner)
-	// A client that no longer exists loses access immediately.
+	// A client that no longer exists, or has ended the service, loses access immediately. An owner
+	// session opened before the owner changed hands is no longer valid either.
 	var exists bool
-	if err := s.db.QueryRow(c.Context(), `SELECT EXISTS (SELECT 1 FROM clients WHERE id = $1)`, id).Scan(&exists); err != nil {
+	if err := s.db.QueryRow(c.Context(),
+		`SELECT EXISTS (SELECT 1 FROM clients WHERE id = $1 AND status <> 'cancelled'
+		                  AND ($3 OR owner_changed_at IS NULL OR owner_changed_at <= to_timestamp($2::bigint)))`,
+		id, claims.Iat, !isOwner).Scan(&exists); err != nil {
 		return err
 	}
 	if !exists {

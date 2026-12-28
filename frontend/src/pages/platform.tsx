@@ -18,11 +18,12 @@ type Row = {
 };
 
 // A team made by staff has no owner: staff make a code, the person sends it to the team's OA.
-function OwnerCode({ row }: { row: Row }) {
+function OwnerCode({ row, transfer = false }: { row: Row; transfer?: boolean }) {
   const [code, setCode] = useState("");
   const [err, setErr] = useState("");
-  if (row.has_owner) return null;
+  if (row.has_owner && !transfer) return null;
   const make = async () => {
+    if (row.has_owner && !window.confirm("โอนสิทธิ์เจ้าของทีม? เจ้าของคนเดิมจะเสียสิทธิ์ทันทีที่คนใหม่ส่งรหัส")) return;
     setErr("");
     try {
       const r = await api<{ code: string }>(`/api/platform/clients/${row.id}/owner-code`, { method: "POST" });
@@ -33,11 +34,11 @@ function OwnerCode({ row }: { row: Row }) {
   };
   return (
     <div>
-      <span className="chip awaiting_payment">ยังไม่มีเจ้าของทีม</span>{" "}
+      {row.has_owner ? <span>มีแล้ว</span> : <span className="chip awaiting_payment">ยังไม่มีเจ้าของทีม</span>}{" "}
       {code ? (
         <div className="hint">ให้ผู้ใช้ส่งรหัส <strong>{code}</strong> ใน LINE OA เลขาของทีมนี้ (ใช้ได้ 24 ชม.) แล้วเขาจะเป็นเจ้าของทีม</div>
       ) : (
-        <button className="small" onClick={make}>สร้างรหัสเจ้าของทีม</button>
+        <button className="small" onClick={make}>{row.has_owner ? "โอนสิทธิ์เจ้าของ" : "สร้างรหัสเจ้าของทีม"}</button>
       )}
       {err && <div className="error">{err}</div>}
     </div>
@@ -188,17 +189,26 @@ export function Requests() {
 }
 
 export function Clients() {
-  const { rows, error } = useRows("/api/platform/clients");
+  const { rows, error, load } = useRows("/api/platform/clients");
+  const end = async (r: Row) => {
+    if (!window.confirm(`ยุติบริการของทีม "${r.name}"? สมาชิกจะใช้เลขาและเข้าเว็บไม่ได้ (ข้อมูลยังเก็บไว้) และต้องไปลบ LINE OA ใน LINE Official Account Manager เอง`)) return;
+    try {
+      await api(`/api/platform/clients/${r.id}/end`, { method: "POST" });
+      await load();
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : "ยุติบริการไม่สำเร็จ");
+    }
+  };
   return (
     <>
       <h1>ลูกค้า</h1>
       <p className="lead">ลูกค้าที่ใช้งานอยู่ และ LINE OA เลขาของแต่ละราย</p>
       {error && <p className="todo">{error}</p>}
       <table>
-        <thead><tr><th>ลูกค้า</th><th>แพ็กเกจ</th><th>LINE OA เลขา</th><th>เจ้าของทีม</th></tr></thead>
+        <thead><tr><th>ลูกค้า</th><th>แพ็กเกจ</th><th>LINE OA เลขา</th><th>เจ้าของทีม</th><th></th></tr></thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.id}><td>{r.name}</td><td>{r.package ?? "-"}</td><td>{r.basic_id ?? "-"}</td><td>{r.has_owner ? "มีแล้ว" : <OwnerCode row={r} />}</td></tr>
+            <tr key={r.id}><td>{r.name}</td><td>{r.package ?? "-"}</td><td>{r.basic_id ?? "-"}</td><td><OwnerCode row={r} transfer /></td><td className="actions"><button className="small" onClick={() => end(r)}>ยุติบริการ</button></td></tr>
           ))}
         </tbody>
       </table>

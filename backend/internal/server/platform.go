@@ -59,9 +59,9 @@ func (s *Server) queryClients(ctx context.Context, whereClause string) ([]client
 	return out, rows.Err()
 }
 
-// createOwnerCode gives staff a one-time code for a team that has no owner. The person who sends
-// the code to the team's own secretary OA becomes the owner (see claimOwner). A team that already
-// has an owner never gets a code, so an owner cannot be replaced this way.
+// createOwnerCode gives staff a one-time code. The person who sends the code to the team's own
+// secretary OA becomes the owner (see claimOwner). For a team that already has an owner this is the
+// hand-over: staff check who the new owner is, so the old owner cannot be replaced by a stranger.
 func (s *Server) createOwnerCode(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if _, err := uuid.Parse(id); err != nil {
@@ -73,14 +73,35 @@ func (s *Server) createOwnerCode(c *fiber.Ctx) error {
 	}
 	tag, err := s.db.Exec(c.Context(),
 		`UPDATE clients SET owner_claim_code = $2, owner_claim_expires = now() + interval '24 hours'
-		  WHERE id = $1 AND owner_line_user_id IS NULL`, id, code)
+		  WHERE id = $1 AND status <> 'cancelled'`, id, code)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
-		return fiber.NewError(fiber.StatusConflict, "ทีมนี้มีเจ้าของแล้ว หรือไม่พบทีม")
+		return fiber.NewError(fiber.StatusConflict, "ไม่พบทีม หรือทีมนี้ยุติบริการแล้ว")
 	}
 	return c.JSON(fiber.Map{"code": code, "hours": 24})
+}
+
+// endClient closes a team that stopped using the service. The data stays (it can be deleted later
+// by hand), but nobody can log in to the web or use the secretary any more. The LINE OA itself has
+// to be removed by staff in LINE Official Account Manager (LINE has no API for that).
+func (s *Server) endClient(c *fiber.Ctx) error {
+	id := c.Params("id")
+	if _, err := uuid.Parse(id); err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, "invalid client id")
+	}
+	tag, err := s.db.Exec(c.Context(),
+		`UPDATE clients SET status = 'cancelled', owner_claim_code = NULL, owner_claim_expires = NULL, updated_at = now()
+		  WHERE id = $1 AND status IN ('paid', 'creating_oa', 'ready')`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return fiber.NewError(fiber.StatusConflict, "ไม่พบทีมที่ใช้งานอยู่")
+	}
+	s.auditPlatform(c.Context(), "client.end", id)
+	return c.JSON(fiber.Map{"ok": true})
 }
 
 // listRequests: every request with its status, for the progress track.
