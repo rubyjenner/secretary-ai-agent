@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { bellEnabled, onSoundReady, ring, setBellEnabled, soundReady } from "./bell";
+import { bellEnabled, ring, setBellEnabled } from "./bell";
 import { api } from "./api";
 import { Icon } from "./icons";
 import { setTheme, useTheme, type ThemeMode } from "./theme";
@@ -158,8 +158,6 @@ export default function App() {
     };
   }, []);
   const [bell, setBell] = useState(bellEnabled);
-  const [soundOk, setSoundOk] = useState(soundReady);
-  useEffect(() => onSoundReady(() => setSoundOk(true)), []);
   const theme = useTheme();
   const lang = useLang();
 
@@ -185,11 +183,13 @@ export default function App() {
 
         <nav aria-label="เมนูหลัก">
           {groups.filter((g) => g.key === "store" || g.key === group.key || (g.key === "platform" && staff) || (g.key === "client" && owner)).map((g) => (
-            <section key={g.key} className={`navgroup ${g.key === group.key ? "open" : ""}`}>
-              <div className="navtitle">
-                <span>{g.title}</span>
-                <small>{g.caption}</small>
-              </div>
+            <section key={g.key} className={`navgroup ${g.key === group.key && (staff || owner) ? "open" : ""}`}>
+              {(staff || owner) && (
+                <div className="navtitle">
+                  <span>{g.title}</span>
+                  <small>{g.caption}</small>
+                </div>
+              )}
               {g.items.map((n) => (
                 <button key={n.key} className={n.key === page ? "active" : ""} onClick={() => setPage(n.key)}>
                   <Icon name={n.icon} />
@@ -201,14 +201,16 @@ export default function App() {
           ))}
         </nav>
         {!staff && !owner && group.key === "store" && (
-          <>
-            <button type="button" className="stafflink" onClick={() => setPage("overview")}>
-              เป็นลูกค้าแล้ว? วิธีเข้าจัดการเลขาของทีม
+          <div className="sidefoot">
+            <button type="button" onClick={() => setPage("overview")}>
+              <Icon name="chat" size={16} />
+              <span>เป็นลูกค้าแล้ว? เข้าจัดการเลขาของทีม</span>
             </button>
-            <button type="button" className="stafflink" onClick={() => setPage("requests")}>
-              สำหรับทีมงาน: เข้าสู่ระบบ
+            <button type="button" onClick={() => setPage("requests")}>
+              <Icon name="lock" size={16} />
+              <span>สำหรับทีมงาน</span>
             </button>
-          </>
+          </div>
         )}
       </aside>
 
@@ -219,7 +221,6 @@ export default function App() {
           </span>
           <div className="tools">
             {staff && (
-              <>
               <button
                 type="button"
                 className={`iconbtn ${bell ? "" : "off"}`}
@@ -233,10 +234,8 @@ export default function App() {
                 aria-label="เสียงกระดิ่งเมื่อมีสลิปใหม่ คำขอใหม่ หรือข้อความถึงทีมงาน"
               >
                 <Icon name={bell ? "bell" : "bellOff"} size={19} />
-                {todo > 0 && <b className="bellcount" aria-label={`${todo} รายการที่รอทำ`}>{todo > 99 ? "99+" : todo}</b>}
+                {todo > 0 && <span className="ping" aria-hidden="true" />}
               </button>
-              {bell && !soundOk && <span className="soundhint">คลิกที่หน้าเว็บ 1 ครั้งเพื่อเปิดเสียง</span>}
-              </>
             )}
             <div className="seg" role="group" aria-label="ธีม">
               {(

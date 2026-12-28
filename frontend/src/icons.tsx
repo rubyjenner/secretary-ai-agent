@@ -21,6 +21,7 @@ const paths: Record<string, string> = {
   moon: "M20.5 13.2A8.5 8.5 0 1110.8 3.5a6.8 6.8 0 009.7 9.7z",
   monitor: "M3 5h18v11H3zM8 20h8M12 16v4",
   globe: "M12 22a10 10 0 100-20 10 10 0 000 20zM2.5 12h19M12 2.5c2.8 2.8 4 6 4 9.5s-1.2 6.7-4 9.5c-2.8-2.8-4-6-4-9.5s1.2-6.7 4-9.5z",
+  lock: "M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 017 0v3",
   application: "M7 3h10v4H7zM5 5H3v16h18V5h-2M8 12l2 2 5-5M8 17h8",
 };
 
