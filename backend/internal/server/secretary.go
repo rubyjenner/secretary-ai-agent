@@ -325,8 +325,16 @@ func (s *Server) createInvite(ctx context.Context, clientID string) []string {
 			return []string{msgSecError}
 		}
 		if tag.RowsAffected() == 1 {
-			return []string{fmt.Sprintf(
-				"รหัสเชิญ: %s\nใช้ได้ 1 คน หมดอายุใน 7 วัน\nให้ลูกทีมเพิ่มเพื่อน LINE OA นี้ แล้วส่งรหัสนี้มาในแชตได้เลยค่ะ", code)}
+			text := fmt.Sprintf(
+				"รหัสเชิญ: %s\nใช้ได้ 1 คน หมดอายุใน 7 วัน\nให้ลูกทีมเพิ่มเพื่อน LINE OA นี้ แล้วส่งรหัสนี้มาในแชตได้เลยค่ะ", code)
+			// One tap for the invited person: opens this OA's chat with the code already typed.
+			var basicID string
+			if err := s.db.QueryRow(ctx,
+				`SELECT COALESCE(basic_id, '') FROM line_channels WHERE client_id = $1 AND kind = 'client' LIMIT 1`,
+				clientID).Scan(&basicID); err == nil && basicID != "" {
+				text += fmt.Sprintf("\n\nหรือส่งลิงก์นี้ให้ลูกทีม กดครั้งเดียวก็เข้าแชตพร้อมรหัสแล้ว:\nhttps://line.me/R/oaMessage/%s/?%s", basicID, code)
+			}
+			return []string{text}
 		}
 	}
 	return []string{msgSecError}

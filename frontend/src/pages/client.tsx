@@ -408,7 +408,6 @@ export function MembersPage() {
           ))}
         </tbody>
       </table>
-      <p className="todo">รอตกลงกับ partner: สมาชิกเข้าทีมด้วยรหัสเชิญได้เลยหรือต้องอนุมัติ ตอนนี้เข้าได้เลย</p>
     </>
   );
 }

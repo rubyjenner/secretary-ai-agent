@@ -276,10 +276,34 @@ td button { padding: 4px 12px; font-size: .9rem; }
   table { display: block; overflow-x: auto; }
 }
 
+/* โทรศัพท์: แถบข้างกะทัดรัด เมนูเลื่อนแนวนอนเป็นแถวเดียว */
+@media (max-width: 700px) {
+  .side { padding: 12px 12px 8px; gap: 10px; }
+  .brand small { display: none; }
+  .logo { width: 34px; height: 34px; border-radius: 12px; }
+  nav { gap: 8px; padding-bottom: 4px; -webkit-overflow-scrolling: touch; }
+  .navgroup { min-width: 0; flex: none; flex-direction: row; align-items: center; gap: 4px; padding: 4px; border-radius: 14px; }
+  .navgroup.open { box-shadow: none; }
+  .navtitle { display: none; }
+  nav button { white-space: nowrap; padding: 8px 12px; }
+  nav button.active { box-shadow: none; }
+  .sidefoot { margin-top: 0; flex-direction: row; flex-wrap: wrap; border-top: 0; padding: 0; gap: 0 8px; }
+  .sidefoot button { padding: 6px 8px; font-size: .8rem; }
+  .topbar { padding: 10px 14px; gap: 8px; }
+  .crumb { font-size: .85rem; }
+  .tools { flex-wrap: wrap; gap: 6px; }
+  h1 { font-size: 1.4rem; }
+  .main { padding: 16px 14px 32px; }
+  .menus { grid-template-columns: 1fr 1fr; gap: 10px; }
+  td.actions { min-width: 0; }
+  .stat, .stats { flex-wrap: wrap; }
+}
+
 /* ขั้นตอนเข้าสู่ระบบฝั่งลูกค้า */
 .how { margin: 0 0 20px; padding-left: 22px; max-width: 60ch; }
 .how li { margin-bottom: 6px; }
-td.actions { white-space: nowrap; }
+td.actions { min-width: 150px; }
+td.actions button, td.actions a.btn { margin: 3px 6px 3px 0; }
 
 /* QR ชำระเงิน */
 .payqr { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; margin: 16px 0; }
