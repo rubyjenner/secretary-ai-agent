@@ -190,11 +190,21 @@ export function Requests() {
 
 export function Clients() {
   const { rows, error, load } = useRows("/api/platform/clients");
+  const ended = useRows("/api/platform/clients?ended=1");
+  const reopen = async (r: Row) => {
+    if (!window.confirm(`เปิดบริการของทีม "${r.name}" อีกครั้ง?`)) return;
+    try {
+      await api(`/api/platform/clients/${r.id}/reopen`, { method: "POST" });
+      await Promise.all([load(), ended.load()]);
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : "เปิดบริการไม่สำเร็จ");
+    }
+  };
   const end = async (r: Row) => {
     if (!window.confirm(`ยุติบริการของทีม "${r.name}"? สมาชิกจะใช้เลขาและเข้าเว็บไม่ได้ (ข้อมูลยังเก็บไว้) และต้องไปลบ LINE OA ใน LINE Official Account Manager เอง`)) return;
     try {
       await api(`/api/platform/clients/${r.id}/end`, { method: "POST" });
-      await load();
+      await Promise.all([load(), ended.load()]);
     } catch (e) {
       window.alert(e instanceof Error ? e.message : "ยุติบริการไม่สำเร็จ");
     }
@@ -212,6 +222,19 @@ export function Clients() {
           ))}
         </tbody>
       </table>
+      {ended.rows.length > 0 && (
+        <>
+          <h2>ยุติบริการแล้ว</h2>
+          <table>
+            <thead><tr><th>ลูกค้า</th><th>แพ็กเกจ</th><th>LINE OA เลขา</th><th></th></tr></thead>
+            <tbody>
+              {ended.rows.map((r) => (
+                <tr key={r.id}><td>{r.name}</td><td>{r.package ?? "-"}</td><td>{r.basic_id ?? "-"}</td><td className="actions"><button className="small" onClick={() => reopen(r)}>เปิดบริการอีกครั้ง</button></td></tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
     </>
   );
 }

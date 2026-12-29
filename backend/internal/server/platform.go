@@ -92,7 +92,7 @@ func (s *Server) endClient(c *fiber.Ctx) error {
 		return fiber.NewError(fiber.StatusBadRequest, "invalid client id")
 	}
 	tag, err := s.db.Exec(c.Context(),
-		`UPDATE clients SET status = 'cancelled', owner_claim_code = NULL, owner_claim_expires = NULL, updated_at = now()
+		`UPDATE clients SET status = 'cancelled', ended_at = now(), owner_claim_code = NULL, owner_claim_expires = NULL, updated_at = now()
 		  WHERE id = $1 AND status IN ('paid', 'creating_oa', 'ready')`, id)
 	if err != nil {
 		return err
@@ -101,6 +101,28 @@ func (s *Server) endClient(c *fiber.Ctx) error {
 		return fiber.NewError(fiber.StatusConflict, "ไม่พบทีมที่ใช้งานอยู่")
 	}
 	s.auditPlatform(c.Context(), "client.end", id)
+	return c.JSON(fiber.Map{"ok": true})
+}
+
+// reopenClient undoes endClient (a slip of the finger, or the customer came back). The team returns
+// to "ready" if its secretary OA is still bound, otherwise to "paid" so staff can bind an OA again.
+func (s *Server) reopenClient(c *fiber.Ctx) error {
+	id := c.Params("id")
+	if _, err := uuid.Parse(id); err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, "invalid client id")
+	}
+	tag, err := s.db.Exec(c.Context(),
+		`UPDATE clients c SET ended_at = NULL, updated_at = now(),
+		        status = CASE WHEN EXISTS (SELECT 1 FROM line_channels lc WHERE lc.client_id = c.id AND lc.kind = 'client')
+		                      THEN 'ready' ELSE 'paid' END
+		  WHERE c.id = $1 AND c.status = 'cancelled' AND c.ended_at IS NOT NULL`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return fiber.NewError(fiber.StatusConflict, "ไม่พบทีมที่ยุติบริการ")
+	}
+	s.auditPlatform(c.Context(), "client.reopen", id)
 	return c.JSON(fiber.Map{"ok": true})
 }
 
@@ -115,7 +137,11 @@ func (s *Server) listRequests(c *fiber.Ctx) error {
 
 // listClients: clients that are live (their own LINE OA is attached).
 func (s *Server) listClients(c *fiber.Ctx) error {
-	out, err := s.queryClients(c.Context(), "WHERE c.status = 'ready'")
+	where := "WHERE c.status = 'ready'"
+	if c.Query("ended") == "1" {
+		where = "WHERE c.status = 'cancelled' AND c.ended_at IS NOT NULL"
+	}
+	out, err := s.queryClients(c.Context(), where)
 	if err != nil {
 		return err
 	}
