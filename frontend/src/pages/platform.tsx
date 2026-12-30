@@ -326,6 +326,54 @@ export function Payments() {
   );
 }
 
+// Link a LINE group so new requests, slips and messages are announced there.
+function NotifyGroup() {
+  const [count, setCount] = useState<number | null>(null);
+  const [code, setCode] = useState("");
+  const [err, setErr] = useState("");
+  const loadCount = () =>
+    api<{ count: number }>("/api/platform/notify-groups").then((r) => setCount(r.count)).catch(() => setCount(null));
+  useEffect(() => {
+    loadCount();
+  }, []);
+  const make = async () => {
+    setErr("");
+    try {
+      const r = await api<{ code: string }>("/api/platform/notify-code", { method: "POST" });
+      setCode(r.code);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "สร้างรหัสไม่สำเร็จ");
+    }
+  };
+  const clear = async () => {
+    if (!window.confirm("เลิกส่งแจ้งเตือนเข้ากลุ่ม LINE ทุกกลุ่ม?")) return;
+    await api("/api/platform/notify-groups", { method: "DELETE" });
+    setCode("");
+    loadCount();
+  };
+  return (
+    <div className="form">
+      <h2>แจ้งเตือนทีมงานทางกลุ่ม LINE</h2>
+      <p className="hint">
+        เมื่อมีคำขอใช้บริการ สลิป หรือข้อความถึงทีมงานใหม่ ระบบจะแจ้งในกลุ่ม LINE ของทีมงาน ไม่ต้องเปิดเว็บค้างไว้
+        {count !== null && <> · ตอนนี้เชื่อมแล้ว <strong>{count}</strong> กลุ่ม</>}
+      </p>
+      <ol className="how">
+        <li>สร้างกลุ่ม LINE ของทีมงาน แล้วเชิญ LINE ร้าน (OA แรก) เข้ากลุ่ม</li>
+        <li>กด "สร้างรหัสเชื่อมกลุ่ม" ด้านล่าง</li>
+        <li>พิมพ์ <strong>เชื่อมกลุ่ม</strong> ตามด้วยรหัส ในกลุ่มนั้น เช่น เชื่อมกลุ่ม ABCD2345</li>
+      </ol>
+      {code ? (
+        <p className="hint">พิมพ์ในกลุ่ม: <strong>เชื่อมกลุ่ม {code}</strong> (ใช้ได้ครั้งเดียว ภายใน 30 นาที)</p>
+      ) : (
+        <div className="inline"><button className="primary" onClick={make}>สร้างรหัสเชื่อมกลุ่ม</button></div>
+      )}
+      {count ? <div className="inline"><button onClick={clear}>เลิกแจ้งเตือนเข้ากลุ่ม</button></div> : null}
+      {err && <p className="error">{err}</p>}
+    </div>
+  );
+}
+
 export function PaymentSettings() {
   const [promptpay, setPromptpay] = useState("");
   const [name, setName] = useState("");
@@ -351,7 +399,7 @@ export function PaymentSettings() {
   };
   return (
     <>
-      <h1>ตั้งค่าบัญชีรับเงิน</h1>
+      <h1>ตั้งค่า</h1>
       <Help>บัญชีที่ลูกค้าโอนเข้า ใช้สร้าง QR PromptPay ในหน้าร้าน แก้ได้เองโดยไม่ต้องแก้ไฟล์ตั้งค่า</Help>
       <div className="form">
         <label>
@@ -367,6 +415,7 @@ export function PaymentSettings() {
         {msg && <p className="hint">{msg}</p>}
         <div className="inline"><button className="primary" onClick={save}>บันทึก</button></div>
       </div>
+      <NotifyGroup />
     </>
   );
 }

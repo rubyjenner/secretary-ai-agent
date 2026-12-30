@@ -33,7 +33,7 @@ const groups: { key: Group; title: string; caption: string; icon: string; items:
       { key: "support", label: "ข้อความถึงทีมงาน", icon: "chat" },
       { key: "clients", label: "ลูกค้า", icon: "users" },
       { key: "payments", label: "การชำระเงิน", icon: "wallet" },
-      { key: "paysettings", label: "ตั้งค่าบัญชีรับเงิน", icon: "grid" },
+      { key: "paysettings", label: "ตั้งค่า", icon: "grid" },
       { key: "centraldocs", label: "คลังเอกสารกลาง", icon: "folder" },
       { key: "employees", label: "ข้อมูลพนักงาน", icon: "users" },
       { key: "history", label: "ประวัติการดำเนินการ", icon: "history" },

@@ -54,6 +54,15 @@ func (s *Server) handleStorefront(token string, events []lineEvent) {
 		if ev.ReplyToken == "" {
 			continue
 		}
+		// In a group the bot stays silent, except for the one command that links the group to team alerts.
+		if ev.Source.Type == "group" || ev.Source.Type == "room" {
+			if reply := s.handleNotifyGroup(ctx, ev); reply != "" {
+				if err := linebot.Reply(ctx, token, ev.ReplyToken, linebot.Text(reply)); err != nil {
+					log.Printf("storefront group reply: %v", err)
+				}
+			}
+			continue
+		}
 		var replies []linebot.Message
 		switch {
 		case ev.Type == "follow":

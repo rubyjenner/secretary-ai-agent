@@ -55,12 +55,21 @@ func (s *Server) notifyOwner(clientID string, texts ...string) {
 // Run it in a goroutine. Keep the text short and free of personal data: it only says that
 // something needs attention and where to look.
 func (s *Server) notifyTeam(text string) {
-	if len(s.cfg.TeamLineUserIDs) == 0 {
-		return
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	for _, id := range s.cfg.TeamLineUserIDs {
+	ids := append([]string{}, s.cfg.TeamLineUserIDs...)
+	if rows, err := s.db.Query(ctx, `SELECT group_id FROM team_notify_groups`); err != nil {
+		log.Printf("notify team: groups: %v", err)
+	} else {
+		for rows.Next() {
+			var g string
+			if rows.Scan(&g) == nil {
+				ids = append(ids, g)
+			}
+		}
+		rows.Close()
+	}
+	for _, id := range ids {
 		if err := s.pushToUser(ctx, id, text); err != nil {
 			log.Printf("notify team: %v", err)
 		}

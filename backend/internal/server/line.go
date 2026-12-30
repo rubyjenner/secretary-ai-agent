@@ -18,7 +18,10 @@ type lineEvent struct {
 	Type       string `json:"type"`
 	ReplyToken string `json:"replyToken"`
 	Source     struct {
-		UserID string `json:"userId"`
+		Type    string `json:"type"` // "user", "group" or "room"
+		UserID  string `json:"userId"`
+		GroupID string `json:"groupId"`
+		RoomID  string `json:"roomId"`
 	} `json:"source"`
 	Message struct {
 		ID   string `json:"id"`
